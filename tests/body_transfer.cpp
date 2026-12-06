@@ -70,3 +70,29 @@ TEST(BodyCollect, BoundedCollectionPreservesSourceError) {
         runtime.block_on(collect_body(rstd::move(failed), usize(9))).unwrap_err().as_Source().error,
         i32(11));
 }
+
+TEST(BodyCollect, CollectedBytesKeepTheirAllocator) {
+    auto runtime = rstd::async::RuntimeBuilder::current_thread().enable_all().build().unwrap();
+    using namespace rstd::alloc;
+    auto owner = SharedTrackingAllocator<VirtualMemoryAllocator>::make(VirtualMemoryAllocator {});
+    {
+        auto bytes = runtime.block_on(collect_body(TransferSource {}, usize(9),
+                                                   SharedAllocator::make(owner.clone()))).unwrap();
+        EXPECT_EQ(bytes.as_slice(), "abcabcabc"_str.as_bytes());
+        EXPECT_EQ(bytes.capacity(), usize(9));
+        EXPECT_TRUE(owner.snapshot().live_bytes >= u64(9));
+        EXPECT_TRUE(owner.upstream_statistics().mapped_bytes >= usize(9));
+    }
+    EXPECT_EQ(owner.snapshot().live_bytes, u64());
+    EXPECT_EQ(owner.upstream_statistics().mapped_bytes, usize());
+    auto too_large = runtime.block_on(collect_body(TransferSource {}, usize(8),
+                                                   SharedAllocator::make(owner.clone())));
+    EXPECT_TRUE(too_large.unwrap_err().is_TooLarge());
+    EXPECT_EQ(owner.snapshot().live_bytes, u64());
+
+    auto denied = BudgetAllocator<>::try_make(usize()).unwrap();
+    auto fail   = runtime.block_on(collect_body(TransferSource {}, usize(9),
+                                               SharedAllocator::make(denied.clone())));
+    EXPECT_TRUE(fail.unwrap_err().is_Allocation());
+    EXPECT_EQ(denied.statistics().live_bytes, usize());
+}

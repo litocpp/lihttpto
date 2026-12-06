@@ -29,20 +29,31 @@ class BodyTransferError {
 };
 template<class SourceError>
 class BodyCollectError {
-    RSTD_ENUM(BodyCollectError, (Source, (SourceError error;)), (TooLarge))
+    RSTD_ENUM(BodyCollectError, (Source, (SourceError error;)), (TooLarge), (Allocation))
 };
 template<BodySource Source>
-auto collect_body(Source source, usize limit)
+auto collect_body(Source source, usize limit, rstd::alloc::SharedAllocator allocator = {})
     -> rstd::async::coro<Result<Bytes, BodyCollectError<typename Source::Error>>> {
     using Error = BodyCollectError<typename Source::Error>;
-    Vec<u8> bytes;
+    rstd::bytes::BytesMut bytes;
     for (;;) {
         auto part = co_await source.next();
         if (part.is_err()) co_return Err(Error::Source(rstd::move(part).unwrap_err()));
-        if (part->is_none()) co_return Ok(Bytes::copy_from_slice(bytes.as_slice()));
+        if (part->is_none()) co_return Ok(bytes.freeze());
         auto data = part->take().unwrap();
+        if (data.is_empty()) continue;
         if (data.len() > limit - bytes.len()) co_return Err(Error::TooLarge());
-        bytes.extend_from_slice(data.as_slice());
+        if (bytes.capacity() == usize()) {
+            auto storage = rstd::bytes::BytesMut::try_with_capacity_in(data.len(), rstd::move(allocator));
+            if (storage.is_err()) co_return Err(Error::Allocation());
+            bytes = rstd::move(storage).unwrap();
+        } else if (const auto needed = bytes.len() + data.len(); needed > bytes.capacity()) {
+            const auto capacity =
+                rstd::cmp::max(needed, rstd::cmp::min(limit, bytes.capacity().saturating_mul(usize(2))));
+            if (bytes.try_reserve_exact(capacity - bytes.len()).is_err())
+                co_return Err(Error::Allocation());
+        }
+        bytes.put_slice(data.as_slice());
     }
 }
 // EOF does not finalize the sink; its owner controls response or resource completion.
