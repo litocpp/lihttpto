@@ -75,27 +75,44 @@ struct Chunks {
     }
 };
 TEST(Cgi, SourceReusesBoundaryBytesAndReportsTruncatedHead) {
-    auto   runtime = rstd::async::RuntimeBuilder::current_thread().enable_all().build().unwrap();
+    auto   frames  = rstd::async::FrameAllocator::try_make({ .record_allocations = true }).unwrap();
+    auto   runtime = rstd::async::RuntimeBuilder::current_thread()
+                         .frame_allocator(rstd::alloc::SharedAllocator::make(frames.clone()))
+                         .enable_all()
+                         .build()
+                         .unwrap();
     Chunks chunks;
     chunks.chunks.push(Bytes::copy_from_slice("Content-Type: text/plain\r\n\r"_str.as_bytes()));
     chunks.chunks.push(Bytes::copy_from_slice("\nfirst"_str.as_bytes()));
     chunks.chunks.push(Bytes::copy_from_slice("second"_str.as_bytes()));
     cgi::ResponseSource source(chunks);
-    EXPECT_TRUE(runtime.block_on(source.next()).unwrap_err().is_Decode());
-    EXPECT_EQ(runtime.block_on(source.read_head()).unwrap().status, u16(200));
-    EXPECT_TRUE(runtime.block_on(source.read_head()).unwrap_err().is_Decode());
-    auto first = runtime.block_on(source.next()).unwrap().unwrap();
-    EXPECT_EQ(rstd::str_::from_utf8(first.as_slice()).unwrap(), "first"_str);
-    EXPECT_EQ(chunks.index, usize(2));
-    auto second = runtime.block_on(source.next()).unwrap().unwrap();
-    EXPECT_EQ(rstd::str_::from_utf8(second.as_slice()).unwrap(), "second"_str);
-    EXPECT_TRUE(runtime.block_on(source.next()).unwrap().is_none());
-    EXPECT_TRUE(runtime.block_on(source.next()).unwrap().is_none());
-    Chunks              empty;
-    cgi::ResponseSource truncated(empty);
-    auto                error = runtime.block_on(truncated.read_head()).unwrap_err();
-    EXPECT_TRUE(error.as_Decode().error.is_Truncated());
-    empty.fail = true;
-    cgi::ResponseSource failed(empty);
-    EXPECT_TRUE(runtime.block_on(failed.read_head()).unwrap_err().is_Source());
+    auto                early = runtime.block_on_with([&] {
+        return source.next();
+    });
+    EXPECT_TRUE(early.unwrap_err().is_Decode());
+    auto head = runtime.block_on_with([&] {
+        const auto before = frames.snapshot().records.live_allocations;
+        auto       read   = source.read_head();
+        EXPECT_GT(frames.snapshot().records.live_allocations, before);
+        return read;
+    });
+    EXPECT_EQ(head.unwrap().status, u16(200));
+    runtime.block_on_with([&]() -> rstd::async::coro<void> {
+        EXPECT_TRUE((co_await source.read_head()).unwrap_err().is_Decode());
+        auto first = (co_await source.next()).unwrap().unwrap();
+        EXPECT_EQ(rstd::str_::from_utf8(first.as_slice()).unwrap(), "first"_str);
+        EXPECT_EQ(chunks.index, usize(2));
+        auto second = (co_await source.next()).unwrap().unwrap();
+        EXPECT_EQ(rstd::str_::from_utf8(second.as_slice()).unwrap(), "second"_str);
+        EXPECT_TRUE((co_await source.next()).unwrap().is_none());
+        EXPECT_TRUE((co_await source.next()).unwrap().is_none());
+        Chunks              empty;
+        cgi::ResponseSource truncated(empty);
+        auto                error = (co_await truncated.read_head()).unwrap_err();
+        EXPECT_TRUE(error.as_Decode().error.is_Truncated());
+        empty.fail = true;
+        cgi::ResponseSource failed(empty);
+        EXPECT_TRUE((co_await failed.read_head()).unwrap_err().is_Source());
+    });
+    EXPECT_EQ(frames.snapshot().records.live_allocations, usize());
 }

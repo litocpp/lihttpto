@@ -106,6 +106,9 @@ class ResponseSource {
 public:
     using Error = ResponseError<typename Source::Error>;
     explicit ResponseSource(Source& source): source_(source) {}
+
+    /// Both reading operations use the frame allocator active at creation.
+    /// Create root operations with Runtime::block_on_with or Runtime::spawn_with.
     auto read_head() -> rstd::async::coro<Result<StreamResponseHead, Error>> {
         if (ready_ || ended_) co_return Err(Error::Decode(DecodeError::State()));
         for (;;) {

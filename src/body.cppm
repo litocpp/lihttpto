@@ -31,6 +31,9 @@ template<class SourceError>
 class BodyCollectError {
     RSTD_ENUM(BodyCollectError, (Source, (SourceError error;)), (TooLarge), (Allocation))
 };
+
+/// The supplied allocator owns the collected bytes. The frame uses the allocator active at creation.
+/// Create root operations with Runtime::block_on_with or Runtime::spawn_with.
 template<BodySource Source>
 auto collect_body(Source source, usize limit, rstd::alloc::SharedAllocator allocator = {})
     -> rstd::async::coro<Result<Bytes, BodyCollectError<typename Source::Error>>> {
@@ -56,7 +59,8 @@ auto collect_body(Source source, usize limit, rstd::alloc::SharedAllocator alloc
         bytes.put_slice(data.as_slice());
     }
 }
-// EOF does not finalize the sink; its owner controls response or resource completion.
+/// EOF does not finalize the sink; its owner controls response or resource completion.
+/// The frame follows the same allocation rules as collect_body.
 template<BodySource Source, BodySink Sink>
 auto transfer_body(Source& source, Sink& sink) -> rstd::async::coro<
     Result<u64, BodyTransferError<typename Source::Error, typename Sink::Error>>> {
