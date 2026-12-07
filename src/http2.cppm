@@ -37,12 +37,25 @@ export struct Frame {
     Bytes payload;
 };
 export class FrameDecoder {
-    Vec<u8> pending_;
+    rstd::alloc::SharedAllocator allocator_;
+    rstd::bytes::BytesMut pending_;
 
 public:
+    explicit FrameDecoder(rstd::alloc::SharedAllocator allocator = {})
+        : allocator_(rstd::move(allocator)) {}
+
     auto feed(Bytes bytes) -> Result<Vec<Frame>> {
-        if (pending_.len() + bytes.len() > usize(1048576)) return Err(Error::TooLarge());
-        pending_.extend_from_slice(bytes.as_slice());
+        if (bytes.len() > usize(1048576) - pending_.len()) return Err(Error::TooLarge());
+        if (! bytes.is_empty()) {
+            if (pending_.capacity() == usize()) {
+                auto storage = rstd::bytes::BytesMut::try_with_capacity_in(bytes.len(), allocator_.clone());
+                if (storage.is_err()) return Err(Error::Allocation());
+                pending_ = rstd::move(storage).unwrap();
+            } else if (pending_.try_reserve(bytes.len()).is_err()) {
+                return Err(Error::Allocation());
+            }
+            pending_.put_slice(bytes.as_slice());
+        }
         Vec<Frame> frames;
         usize      at;
         while (pending_.len() - at >= usize(9)) {
@@ -52,19 +65,20 @@ public:
                          b[at + usize(2)].to_primitive();
             if (n > 16384) return Err(Error::Connection(u32(6)));
             if (pending_.len() - at < usize(n + 9)) break;
-            auto payload = Bytes::copy_from_slice(
-                slice<u8>::from_raw_parts(b.as_raw_ptr() + at.to_primitive() + 9, usize(n)));
+            Bytes payload;
+            if (n != 0) {
+                auto storage = rstd::bytes::BytesMut::try_with_capacity_in(usize(n), allocator_.clone());
+                if (storage.is_err()) return Err(Error::Allocation());
+                storage->put_slice(b.subslice(at + usize(9), usize(n)));
+                payload = storage->freeze();
+            }
             frames.push({ u8(b[at + usize(3)]),
                           u8(b[at + usize(4)]),
                           u32(word(b, at + usize(5)) & 0x7fffffff),
                           rstd::move(payload) });
             at += usize(n + 9);
         }
-        if (at != usize()) {
-            auto b   = pending_.as_slice();
-            pending_ = Vec<u8>::from(
-                slice<u8>::from_raw_parts(b.as_raw_ptr() + at.to_primitive(), b.len() - at));
-        }
+        if (at != usize()) pending_.advance(at);
         return Ok(rstd::move(frames));
     }
 };
@@ -429,7 +443,8 @@ export class ClientConnection {
         if (flags & 1) return end(*s);
         return Ok(empty {});
     }
-    explicit ClientConnection(Limits limits): limits_(limits) {
+    explicit ClientConnection(Limits limits, rstd::alloc::SharedAllocator allocator = {})
+        : limits_(limits), frames_(rstd::move(allocator)) {
         output_.push({ Bytes::copy_from_slice("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"_bytes), u32() });
         Vec<u8> p;
         auto    setting = [&](unsigned key, unsigned value) {
@@ -453,11 +468,12 @@ export class ClientConnection {
 
 public:
     ClientConnection(): ClientConnection(Limits {}) {}
-    static auto make(Limits limits) -> Result<ClientConnection> {
+    static auto make(Limits limits, rstd::alloc::SharedAllocator allocator = {})
+        -> Result<ClientConnection> {
         if (limits.receive_window > usize(0x7fffffff) || limits.header_bytes > usize(0xffffffff) ||
             limits.maximum_streams > usize(0x7fffffff))
             return Err(Error::TooLarge());
-        return Ok(ClientConnection(limits));
+        return Ok(ClientConnection(limits, rstd::move(allocator)));
     }
     auto established() const -> bool { return settings_ && settings_ack_; }
     auto accepting() const -> bool { return ! draining_ && next_ <= 0x7fffffff; }

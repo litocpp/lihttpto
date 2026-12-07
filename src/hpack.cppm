@@ -13,12 +13,14 @@ class Error {
               (Connection, (u32 code;)),
               (Stream, (u32 id; u32 code;)),
               (Compression),
-              (TooLarge))
+              (TooLarge),
+              (Allocation))
 public:
     auto clone() const -> Error {
         if (is_Connection()) return Connection(u32(as_Connection().code));
         if (is_Stream()) return Stream(u32(as_Stream().id), u32(as_Stream().code));
         if (is_Compression()) return Compression();
+        if (is_Allocation()) return Allocation();
         return TooLarge();
     }
 };
@@ -43,6 +45,7 @@ struct Impl<fmt::Display, lihttpto::h2::Error> : ImplBase<lihttpto::h2::Error> {
         if (e.is_Stream())
             return f.write_fmt(fmt::Arguments::make(
                 "HTTP/2 stream {} error {}", e.as_Stream().id, e.as_Stream().code));
+        if (e.is_Allocation()) return f.write_str("HTTP/2 buffer allocation failed"_str);
         return f.write_str(e.is_Compression() ? "invalid HPACK block"_str
                                               : "HTTP/2 limit exceeded"_str);
     }

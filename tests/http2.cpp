@@ -27,6 +27,27 @@ auto h2_request() -> h2::Request {
 auto h2_headers(u32 stream, ref<str> block = "88"_str, unsigned flags = 4) -> Bytes {
     return h2::frame(u8(1), u8(flags), stream, h2_hex(block));
 }
+TEST(Http2, FramePayloadKeepsReceiveAllocator) {
+    using namespace rstd::alloc;
+    auto tracker = SharedTrackingAllocator<VirtualMemoryAllocator>::make(VirtualMemoryAllocator {});
+    auto wire = h2::frame(u8(), u8(), u32(1), Bytes::copy_from_slice("payload"_bytes));
+    Bytes payload;
+    {
+        h2::FrameDecoder decoder(SharedAllocator::make(tracker.clone()));
+        EXPECT_TRUE(decoder.feed(wire.slice(usize(), usize(5))).unwrap().is_empty());
+        auto frames = decoder.feed(wire.slice(usize(5), wire.len())).unwrap();
+        ASSERT_EQ(frames.len(), usize(1));
+        payload = rstd::move(frames[usize()].payload);
+    }
+    EXPECT_EQ(payload.as_slice(), "payload"_bytes);
+    EXPECT_TRUE(tracker.snapshot().live_bytes >= u64(7));
+    payload = {};
+    EXPECT_EQ(tracker.snapshot().live_bytes, u64());
+
+    auto denied = BudgetAllocator<>::try_make(usize()).unwrap();
+    h2::FrameDecoder decoder(SharedAllocator::make(denied.clone()));
+    EXPECT_TRUE(decoder.feed(wire.clone()).unwrap_err().is_Allocation());
+}
 TEST(Hpack, RfcHuffmanDynamicExamplesShareOneTable) {
     h2::HpackDecoder decoder;
     auto first = decoder.decode(h2_hex("828684418cf1e3c2e5f23a6ba0ab90f4ff"_str)).unwrap();
