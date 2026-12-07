@@ -31,10 +31,13 @@ TEST(HttpCacheFields, NotModifiedPreservesBodyHeaders) {
     old.push(lihttpto::Header::make("content-encoding"_str, "gzip"_bytes).unwrap());
     update.push(lihttpto::Header::make("content-length"_str, "0"_bytes).unwrap());
     update.push(lihttpto::Header::make("cache-control"_str, "max-age=30"_bytes).unwrap());
+    update.push(lihttpto::Header::make("Connection"_str, "X-Hop"_bytes).unwrap());
+    update.push(lihttpto::Header::make("X-Hop"_str, "peer-only"_bytes).unwrap());
     auto merged = lihttpto::merge_not_modified(old, update);
     EXPECT_EQ(*lihttpto::header_text(merged, "content-length"_str), "15"_str);
     EXPECT_EQ(*lihttpto::header_text(merged, "content-encoding"_str), "gzip"_str);
     EXPECT_EQ(*lihttpto::CacheFields::parse(merged).control.max_age, i64(30));
+    EXPECT_FALSE(merged.contains("x-hop"_str));
     merged.push(lihttpto::Header::make("Vary"_str, "*"_bytes).unwrap());
     EXPECT_FALSE(lihttpto::CacheFields::parse(merged).reusable);
 }
@@ -83,6 +86,30 @@ TEST(Cache, PolicyKeepsAgeAcrossValidation) {
     EXPECT_FALSE(policy.fresh(i64(105), lihttpto::CacheControl::parse(request)));
     headers.add("Cache-Control"_str, "must-understand"_str).unwrap();
     EXPECT_FALSE(lihttpto::CacheFields::parse(headers).reusable);
+}
+
+TEST(Cache, HeuristicFreshnessAndExplicitStaleUse) {
+    const auto        time = *lihttpto::http_date("Sun, 06 Nov 1994 08:49:37 GMT"_str);
+    lihttpto::Headers headers, request;
+    headers.add("Last-Modified"_str, lihttpto::format_http_date(time - i64(600))->as_str())
+        .unwrap();
+    auto policy = lihttpto::CachePolicy::make(headers, time, time);
+    EXPECT_EQ(policy.lifetime(), i64());
+    EXPECT_EQ(policy.lifetime(true), i64(60));
+    EXPECT_TRUE(policy.fresh(time + i64(30), {}, true));
+    EXPECT_FALSE(policy.accepts_stale(time + i64(70), {}, true));
+    request.set("Cache-Control"_str, "max-stale=20"_str).unwrap();
+    EXPECT_TRUE(policy.accepts_stale(time + i64(70), lihttpto::CacheControl::parse(request), true));
+    EXPECT_FALSE(
+        policy.accepts_stale(time + i64(81), lihttpto::CacheControl::parse(request), true));
+    request.set("Cache-Control"_str, "max-stale"_str).unwrap();
+    EXPECT_TRUE(policy.accepts_stale(time + i64(81), lihttpto::CacheControl::parse(request), true));
+    headers.add("Expires"_str, "0"_str).unwrap();
+    EXPECT_EQ(lihttpto::CachePolicy::make(headers, time, time).lifetime(true), i64());
+    headers.add("Cache-Control"_str, "must-revalidate"_str).unwrap();
+    policy = lihttpto::CachePolicy::make(headers, time, time);
+    EXPECT_FALSE(
+        policy.accepts_stale(time + i64(81), lihttpto::CacheControl::parse(request), true));
 }
 
 TEST(HttpAge, OrderedListAndSaturation) {

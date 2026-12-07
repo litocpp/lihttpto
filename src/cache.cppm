@@ -38,8 +38,9 @@ auto header_text(const Headers& headers, ref<str> name) -> Option<ref<str>> {
 struct CacheControl {
     bool no_store {}, no_cache {}, only_if_cached {}, must_revalidate {}, must_understand {},
         private_response {}, public_response {}, invalid {};
-    Option<i64> max_age, min_fresh;
-    static auto parse(const Headers& headers) -> CacheControl {
+    Option<i64>         max_age, min_fresh;
+    Option<Option<i64>> max_stale;
+    static auto         parse(const Headers& headers) -> CacheControl {
         CacheControl result;
         for (auto field : headers.get_all("cache-control"_str)) {
             auto text = field->to_str();
@@ -86,7 +87,13 @@ struct CacheControl {
                     result.private_response = true;
                 else if (name == "public"_str)
                     result.public_response = true;
-                else if (name == "max-age"_str || name == "min-fresh"_str) {
+                else if (name == "max-stale"_str) {
+                    auto parsed = delta_seconds(value);
+                    if (result.max_stale.is_some() || (equal < directive.len() && parsed.is_none()))
+                        result.invalid = true;
+                    else
+                        result.max_stale = Some(parsed);
+                } else if (name == "max-age"_str || name == "min-fresh"_str) {
                     auto  parsed = delta_seconds(value);
                     auto& target = name == "max-age"_str ? result.max_age : result.min_fresh;
                     if (target.is_some() || parsed.is_none())
@@ -116,11 +123,12 @@ struct CacheFields {
     Option<String> etag;
     Vec<String>    vary;
     bool           reusable { true };
+    bool           invalid_expires {};
     auto           clone() const -> CacheFields {
         Vec<String> names;
         for (const auto& name : vary) names.push(String::make(name.as_str()));
-        return { control, date,         expires,           last_modified,
-                 age,     etag.clone(), rstd::move(names), reusable };
+        return { control,           date,     expires,        last_modified, age, etag.clone(),
+                 rstd::move(names), reusable, invalid_expires };
     }
     static auto parse(const Headers& headers) -> CacheFields {
         CacheFields result;
@@ -130,9 +138,10 @@ struct CacheFields {
             auto parsed = value.is_some() ? http_date(*value) : None<i64>();
             if (name == "date"_str)
                 result.date = parsed;
-            else if (name == "expires"_str)
-                result.expires = parsed;
-            else
+            else if (name == "expires"_str) {
+                result.expires         = parsed;
+                result.invalid_expires = headers.contains(name) && parsed.is_none();
+            } else
                 result.last_modified = parsed;
         }
         auto age = response_age(headers);
@@ -179,21 +188,35 @@ struct CachePolicy {
             apparent, fields.age + rstd::cmp::max(i64(), response_time - request_time));
         return initial + rstd::cmp::max(i64(), now - response_time);
     }
-    auto lifetime() const -> i64 {
+    auto lifetime(bool heuristic = false) const -> i64 {
         if (fields.control.max_age.is_some()) return *fields.control.max_age;
-        return fields.expires.is_some()
-                   ? rstd::cmp::max(i64(),
-                                    *fields.expires -
-                                        (fields.date.is_some() ? *fields.date : date_anchor))
-                   : i64();
+        auto date = fields.date.is_some() ? *fields.date : date_anchor;
+        if (fields.expires.is_some()) return rstd::cmp::max(i64(), *fields.expires - date);
+        if (heuristic && ! fields.invalid_expires && fields.last_modified.is_some() &&
+            *fields.last_modified < date)
+            return rstd::cmp::min(i64(7 * 24 * 60 * 60), (date - *fields.last_modified) / i64(10));
+        return i64();
     }
-    auto fresh(i64 now, const lihttpto::CacheControl& request) const -> bool {
+    auto fresh(i64 now, const lihttpto::CacheControl& request, bool heuristic = false) const
+        -> bool {
         if (! fields.reusable || fields.control.no_cache || request.no_cache || request.no_store ||
             request.invalid || now < response_time)
             return false;
-        auto limit = lifetime();
+        auto limit = lifetime(heuristic);
         if (request.max_age.is_some()) limit = rstd::min(limit, *request.max_age);
         return age(now) + (request.min_fresh.is_some() ? *request.min_fresh : i64()) < limit;
+    }
+    auto accepts_stale(i64 now, const lihttpto::CacheControl& request, bool heuristic = false) const
+        -> bool {
+        if (! fields.reusable || fields.control.no_cache || fields.control.must_revalidate ||
+            request.no_cache || request.no_store || request.invalid ||
+            request.min_fresh.is_some() || request.max_stale.is_none() || now < response_time)
+            return false;
+        auto current_age = age(now);
+        if (request.max_age.is_some() && current_age >= *request.max_age) return false;
+        auto stale_for = current_age - lifetime(heuristic);
+        return stale_for >= i64() &&
+               (request.max_stale->is_none() || stale_for <= **request.max_stale);
     }
     template<class Equal>
     auto matches_request(Equal equal) const -> bool {
@@ -204,16 +227,37 @@ struct CachePolicy {
     }
 };
 
+auto cache_response_headers(const Headers& incoming) -> Headers {
+    auto headers = incoming.clone();
+    for (auto value : incoming.get_all("connection"_str)) {
+        auto names = value->tokens();
+        if (names.is_ok())
+            for (const auto& name : *names) headers.remove(name.as_str());
+    }
+    for (auto name : array<ref<str>, 10> { "connection"_str,
+                                           "keep-alive"_str,
+                                           "proxy-connection"_str,
+                                           "proxy-authenticate"_str,
+                                           "proxy-authentication-info"_str,
+                                           "proxy-authorization"_str,
+                                           "te"_str,
+                                           "trailer"_str,
+                                           "transfer-encoding"_str,
+                                           "upgrade"_str })
+        headers.remove(name);
+    return headers;
+}
+
 auto merge_not_modified(const Headers& stored, const Headers& update) -> Headers {
-    auto result = stored.clone();
-    for (const auto& field : update) {
+    auto result  = cache_response_headers(stored);
+    auto headers = cache_response_headers(update);
+    for (const auto& field : headers) {
         auto name = field.name.as_str();
         if (field.name.matches("content-length"_str) ||
-            field.name.matches("content-encoding"_str) || field.name.matches("content-range"_str) ||
-            field.name.matches("transfer-encoding"_str) || field.name.matches("connection"_str))
+            field.name.matches("content-encoding"_str) || field.name.matches("content-range"_str))
             continue;
         result.remove(name);
-        for (auto value : update.get_all(name))
+        for (auto value : headers.get_all(name))
             result.push(Header::make(name, value->as_slice()).unwrap());
     }
     return result;
