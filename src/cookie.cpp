@@ -25,7 +25,7 @@ constexpr auto cookie_octet(u8 value) noexcept -> bool {
            (raw >= 0x3c && raw <= 0x5b) || (raw >= 0x5d && raw <= 0x7e);
 }
 
-constexpr auto ows(u8 value) noexcept -> bool {
+constexpr auto cookie_whitespace(u8 value) noexcept -> bool {
     auto raw = value.to_primitive();
     return raw == ' ' || raw == '\t';
 }
@@ -53,19 +53,18 @@ auto same_ascii_case(ref<str> left, ref<str> right) noexcept -> bool {
 }
 
 auto copy_ascii(slice<u8> input, parser::Span span) -> String {
-    auto bytes =
-        slice<u8>::from_raw_parts(input.as_raw_ptr() + span.begin.to_primitive(), span.size());
-    return String::from_utf8_unchecked(Vec<u8>::from(bytes));
+    auto bytes = input.subslice(span.begin, span.size());
+    return String::make(rstd::str_::from_utf8(bytes).unwrap());
 }
 
 auto trim_ows(slice<u8> input, parser::Span span) noexcept -> parser::Span {
-    while (span.begin < span.end && ows(input[span.begin])) ++span.begin;
-    while (span.end > span.begin && ows(input[span.end - usize(1)])) --span.end;
+    while (span.begin < span.end && cookie_whitespace(input[span.begin])) ++span.begin;
+    while (span.end > span.begin && cookie_whitespace(input[span.end - usize(1)])) --span.end;
     return span;
 }
 
 auto parse_cookie_pair(parser::Cursor& cursor) -> rstd::Result<ParsedCookie, CookieError> {
-    auto name = parser::take_while(cursor, parser::ascii::tchar);
+    auto name = parser::take_while<parser::ascii::tchar>(cursor);
     if (name.is_empty()) {
         auto kind = cursor.peek().is_some() && cursor.peek()->to_primitive() == '='
                         ? CookieErrorKind::EmptyName()
@@ -86,7 +85,7 @@ auto parse_cookie_pair(parser::Cursor& cursor) -> rstd::Result<ParsedCookie, Coo
         cursor.advance(usize(1));
     }
 
-    auto value = parser::take_while(cursor, cookie_octet);
+    auto value = parser::take_while<cookie_octet>(cursor);
     if (quoted) {
         if (cursor.at_end() || cursor.peek()->to_primitive() != '"') {
             return Err(CookieError { CookieErrorKind::InvalidValue(), cursor.offset() });
@@ -169,9 +168,8 @@ auto CookieHeader::parse_bytes(slice<u8> input) -> rstd::Result<CookieHeader, Co
     if (outer.is_empty()) {
         return Err(CookieError { CookieErrorKind::EmptyName(), outer.begin });
     }
-    auto payload =
-        slice<u8>::from_raw_parts(input.as_raw_ptr() + outer.begin.to_primitive(), outer.size());
-    auto cursor = parser::Cursor { payload };
+    auto payload = input.subslice(outer.begin, outer.size());
+    auto cursor  = parser::Cursor { payload };
 
     for (;;) {
         auto parsed = parse_cookie_pair(cursor);
@@ -185,7 +183,7 @@ auto CookieHeader::parse_bytes(slice<u8> input) -> rstd::Result<CookieHeader, Co
 
         if (cursor.at_end()) break;
         cursor.advance(usize(1));
-        (void)parser::take_while(cursor, ows);
+        (void)parser::take_while<cookie_whitespace>(cursor);
         if (cursor.at_end()) {
             return Err(CookieError { CookieErrorKind::EmptyName(), outer.begin + cursor.offset() });
         }
@@ -200,7 +198,7 @@ void CookieHeader::add(Cookie cookie) {
 auto CookieHeader::get(ref<str> name) const noexcept -> Option<ref<Cookie>> {
     for (auto const& cookie : cookies_) {
         if (same(cookie.name(), name)) {
-            return Some(ref<Cookie>::from_raw_parts(&cookie));
+            return Some(ref<Cookie>::from_ref(cookie));
         }
     }
     return None();
@@ -282,7 +280,7 @@ auto SetCookie::parse_bytes(slice<u8> input) -> rstd::Result<SetCookie, CookieEr
 
     while (! cursor.at_end()) {
         cursor.advance(usize(1));
-        (void)parser::take_while(cursor, ows);
+        (void)parser::take_while<cookie_whitespace>(cursor);
         auto attribute_begin = cursor.offset();
         while (! cursor.at_end() && cursor.peek()->to_primitive() != ';') {
             cursor.advance(usize(1));
@@ -327,7 +325,7 @@ auto SetCookie::cookie() const noexcept -> const Cookie& {
 auto SetCookie::attribute(ref<str> name) const noexcept -> Option<ref<CookieAttribute>> {
     for (auto const& attribute : attributes_) {
         if (attribute.name_equals(name)) {
-            return Some(ref<CookieAttribute>::from_raw_parts(&attribute));
+            return Some(ref<CookieAttribute>::from_ref(attribute));
         }
     }
     return None();

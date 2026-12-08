@@ -323,7 +323,7 @@ auto CookieStorage::import_netscape(ref<str> input, i64 now) -> Result<empty, Co
             *expires < i64() || ! fields[usize(2)].starts_with("/"_str) ||
             (tail == "TRUE"_str && ! allowed_domain(domain->as_str())))
             return Err(CookieFileError(line_number));
-        for (auto field : fields)
+        for (auto field : fields.as_slice())
             for (auto ch : field.as_bytes())
                 if (ch < u8(32) || ch == u8(127)) return Err(CookieFileError(line_number));
         auto pair =

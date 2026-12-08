@@ -7,7 +7,7 @@ auto tag_space(u8 byte) -> bool {
     return byte == u8(' ') || byte == u8('\t');
 }
 auto tag_view(slice<u8> bytes, usize first, usize last) -> slice<u8> {
-    return slice<u8>::from_raw_parts(bytes.as_raw_ptr() + first.to_primitive(), last - first);
+    return bytes.subslice(first, last - first);
 }
 auto trim_tag(slice<u8> bytes) -> slice<u8> {
     usize start {}, end = bytes.len();

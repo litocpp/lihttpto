@@ -129,8 +129,7 @@ struct Header : public DefaultInClass<Header, Clone> {
         rstd::parse::consume_while(cursor, ows);
         auto end = bytes.len();
         while (end > cursor.position() && ows(bytes[end - usize(1)])) --end;
-        auto value = slice<u8>::from_raw_parts(
-            bytes.as_raw_ptr() + cursor.position().to_primitive(), end - cursor.position());
+        auto value        = bytes.subslice(cursor.position(), end - cursor.position());
         auto parsed_name  = HeaderName { String::make(*text) };
         auto parsed_value = HeaderValue::make(value);
         if (parsed_value.is_err()) {
@@ -186,8 +185,7 @@ public:
     }
     auto get(ref<str> name) const -> Option<ref<HeaderValue>> {
         for (const auto& field : fields_)
-            if (field.name.matches(name))
-                return Some(ref<HeaderValue>::from_raw_parts(rstd::addressof(field.value)));
+            if (field.name.matches(name)) return Some(ref<HeaderValue>::from_ref(field.value));
         return None();
     }
     auto clone() const -> Headers {
@@ -206,8 +204,7 @@ public:
     auto get_all(ref<str> name) const -> Vec<ref<HeaderValue>> {
         Vec<ref<HeaderValue>> result;
         for (const auto& field : fields_)
-            if (field.name.matches(name))
-                result.push(ref<HeaderValue>::from_raw_parts(rstd::addressof(field.value)));
+            if (field.name.matches(name)) result.push(ref<HeaderValue>::from_ref(field.value));
         return result;
     }
     auto get_unique(ref<str> name) const -> Result<Option<ref<HeaderValue>>, HeaderError> {
@@ -215,7 +212,7 @@ public:
         for (const auto& field : fields_) {
             if (! field.name.matches(name)) continue;
             if (result.is_some()) return Err(HeaderError::Duplicate());
-            result = Some(ref<HeaderValue>::from_raw_parts(rstd::addressof(field.value)));
+            result = Some(ref<HeaderValue>::from_ref(field.value));
         }
         return Ok(result);
     }

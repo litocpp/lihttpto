@@ -126,10 +126,10 @@ export class ClientConnection {
         goaway_last_ { 0x7fffffff };
     long long connection_send_ { 65535 };
     bool      block_end_ {}, settings_ {}, settings_ack_ {}, draining_ {}, local_shutdown_ {};
-    auto      find(unsigned id) -> Stream* {
+    auto      find(unsigned id) -> Option<mut_ref<Stream>> {
         for (auto& s : streams_)
-            if (s.id == id) return &s;
-        return nullptr;
+            if (s.id == id) return Some(mut_ref<Stream>::from_ref(s));
+        return None();
     }
     void emit(unsigned type, unsigned flags, unsigned id, Bytes bytes = {}) {
         if (local_shutdown_) return;
@@ -179,9 +179,9 @@ export class ClientConnection {
         auto fields   = rstd_try(decoder_.decode(rstd::move(block_), limits_.header_bytes));
         block_        = {};
         continuation_ = 0;
-        auto* s       = find(id);
-        if (! s || s->reset || s->remote_end) {
-            if (s) reset_stream(*s, 5);
+        auto s        = find(id);
+        if (! s || (*s)->reset || (*s)->remote_end) {
+            if (s) reset_stream(**s, 5);
             return Ok(empty {});
         }
         Headers            headers;
@@ -193,7 +193,7 @@ export class ClientConnection {
             for (auto b : name.as_bytes())
                 if (b >= u8('A') && b <= u8('Z')) invalid = true;
             if (name == ":status"_str) {
-                if (ordinary || status.is_some() || s->final) {
+                if (ordinary || status.is_some() || (*s)->final) {
                     invalid = true;
                     continue;
                 }
@@ -223,10 +223,10 @@ export class ClientConnection {
                 if (b == u8() || b == u8('\r') || b == u8('\n')) invalid = true;
             if (name == "te"_str) invalid = true;
             if (name == "content-length"_str &&
-                ! (s->tunnel && status.is_some() && status->value() >= u16(200) &&
+                ! ((*s)->tunnel && status.is_some() && status->value() >= u16(200) &&
                    status->value() < u16(300))) {
                 auto parsed = parse_length(value);
-                if (s->final || length.is_some() || parsed.is_err())
+                if ((*s)->final || length.is_some() || parsed.is_err())
                     invalid = true;
                 else
                     length = Some(*parsed);
@@ -237,36 +237,37 @@ export class ClientConnection {
             else
                 headers.push(rstd::move(*added));
         }
-        if (! s->final && status.is_none()) invalid = true;
-        if (s->final && (! block_end_ || status.is_some() || validate_trailers(headers).is_err()))
+        if (! (*s)->final && status.is_none()) invalid = true;
+        if ((*s)->final &&
+            (! block_end_ || status.is_some() || validate_trailers(headers).is_err()))
             invalid = true;
         if (invalid) {
-            reset_stream(*s, 1);
+            reset_stream(**s, 1);
             return Ok(empty {});
         }
-        if (s->final) {
+        if ((*s)->final) {
             events_.push(Event::Trailers(u32(id), rstd::move(headers)));
-            return end(*s);
+            return end(**s);
         }
         auto code = status->value().to_primitive();
         bool info = code < 200;
         if (code < 100 || code == 101 || ((info || code == 204) && length.is_some()) ||
-            (info && (block_end_ || ++s->informational > limits_.maximum_informational))) {
-            reset_stream(*s, 1);
+            (info && (block_end_ || ++(*s)->informational > limits_.maximum_informational))) {
+            reset_stream(**s, 1);
             return Ok(empty {});
         }
         if (! info) {
-            s->final    = true;
-            bool tunnel = s->tunnel && code >= 200 && code < 300;
-            s->expected = tunnel ? None<u64>() : length;
-            s->head     = ! tunnel && (s->head || code == 204 || code == 304);
+            (*s)->final    = true;
+            bool tunnel    = (*s)->tunnel && code >= 200 && code < 300;
+            (*s)->expected = tunnel ? None<u64>() : length;
+            (*s)->head     = ! tunnel && ((*s)->head || code == 204 || code == 304);
         }
         events_.push(Event::Head(
             u32(id),
             ResponseHead {
                 *status, rstd::move(headers), Some(MessageVersion(u8(2), u8())), None() },
             info));
-        if (block_end_) return end(*s);
+        if (block_end_) return end(**s);
         return Ok(empty {});
     }
     auto receive(Frame f) -> Result<empty> {
@@ -339,16 +340,16 @@ export class ClientConnection {
                 if (connection_send_ > 0x7fffffff) return Err(Error::Connection(u32(3)));
             } else {
                 if (! (id & 1)) return Err(Error::Connection(u32(1)));
-                auto* s = find(id);
+                auto s = find(id);
                 if (! s) {
                     if (id >= next_) return Err(Error::Connection(u32(1)));
                     return Ok(empty {});
                 }
                 if (! credit)
-                    reset_stream(*s, 1);
-                else if (! s->reset && ! s->local_end) {
-                    s->send_window += credit;
-                    if (s->send_window > 0x7fffffff) reset_stream(*s, 3);
+                    reset_stream(**s, 1);
+                else if (! (*s)->reset && ! (*s)->local_end) {
+                    (*s)->send_window += credit;
+                    if ((*s)->send_window > 0x7fffffff) reset_stream(**s, 3);
                 }
             }
             return Ok(empty {});
@@ -357,20 +358,20 @@ export class ClientConnection {
         if (type == 2) {
             if (! id || n != 5) return Err(Error::Connection(u32(! id ? 1 : 6)));
             if ((word(bytes) & 0x7fffffff) == id) {
-                auto* s = find(id);
-                if (s) reset_stream(*s, 1);
+                auto s = find(id);
+                if (s) reset_stream(**s, 1);
             }
             return Ok(empty {});
         }
         if (type != 0 && type != 1 && type != 3 && type != 9) return Ok(empty {});
         if (! id || ! (id & 1) || id >= next_) return Err(Error::Connection(u32(1)));
-        auto* s = find(id);
+        auto s = find(id);
         if (type == 3) {
             if (n != 4) return Err(Error::Connection(u32(6)));
-            if (s && ! s->reset) {
-                release_received(*s);
-                s->reset     = true;
-                s->local_end = s->remote_end = true;
+            if (s && ! (*s)->reset) {
+                release_received(**s);
+                (*s)->reset     = true;
+                (*s)->local_end = (*s)->remote_end = true;
                 events_.push(Event::Reset(u32(id), u32(word(bytes))));
             }
             return Ok(empty {});
@@ -397,7 +398,7 @@ export class ClientConnection {
             if (flags & 32) {
                 if (end_at - start < 5) return Err(Error::Connection(u32(6)));
                 if ((word(bytes, usize(start)) & 0x7fffffff) == id) {
-                    if (s) reset_stream(*s, 1);
+                    if (s) reset_stream(**s, 1);
                 }
                 start += 5;
             }
@@ -412,35 +413,35 @@ export class ClientConnection {
         if (n > connection_receive_) return Err(Error::Connection(u32(3)));
         connection_receive_ -= n;
         connection_outstanding_ += n;
-        if (! s || s->reset || s->remote_end) {
+        if (! s || (*s)->reset || (*s)->remote_end) {
             connection_receive_ += n;
             connection_outstanding_ -= n;
             update(0, n);
-            if (s && ! s->reset) reset_stream(*s, 5);
+            if (s && ! (*s)->reset) reset_stream(**s, 5);
             return Ok(empty {});
         }
-        if (! s->final || n > s->receive_window) {
-            reset_stream(*s, ! s->final ? 1 : 3);
+        if (! (*s)->final || n > (*s)->receive_window) {
+            reset_stream(**s, ! (*s)->final ? 1 : 3);
             connection_receive_ += n;
             connection_outstanding_ -= n;
             update(0, n);
             return Ok(empty {});
         }
-        s->receive_window -= n;
-        s->outstanding += n;
+        (*s)->receive_window -= n;
+        (*s)->outstanding += n;
         if (padding) consume(u32(id), usize(padding));
         auto data = f.payload.slice(usize(start), usize(end_at));
-        if (s->head && ! data.is_empty()) {
-            reset_stream(*s, 1);
+        if ((*s)->head && ! data.is_empty()) {
+            reset_stream(**s, 1);
             return Ok(empty {});
         }
-        s->received += u64(data.len().to_primitive());
-        if (s->expected.is_some() && ! s->head && s->received > *s->expected) {
-            reset_stream(*s, 1);
+        (*s)->received += u64(data.len().to_primitive());
+        if ((*s)->expected.is_some() && ! (*s)->head && (*s)->received > *(*s)->expected) {
+            reset_stream(**s, 1);
             return Ok(empty {});
         }
         if (! data.is_empty()) events_.push(Event::Data(u32(id), rstd::move(data)));
-        if (flags & 1) return end(*s);
+        if (flags & 1) return end(**s);
         return Ok(empty {});
     }
     explicit ClientConnection(Limits limits, rstd::alloc::SharedAllocator allocator = {})
@@ -522,25 +523,25 @@ private:
 
 public:
     auto writable(u32 id) -> usize {
-        auto* s = find(id.to_primitive());
-        if (local_shutdown_ || ! s || s->reset || s->local_end) return usize();
-        auto n = s->send_window < connection_send_ ? s->send_window : connection_send_;
+        auto s = find(id.to_primitive());
+        if (local_shutdown_ || ! s || (*s)->reset || (*s)->local_end) return usize();
+        auto n = (*s)->send_window < connection_send_ ? (*s)->send_window : connection_send_;
         return n > 0 ? usize(static_cast<unsigned long long>(n < 16384 ? n : 16384)) : usize();
     }
     auto send(u32 id, Bytes bytes, bool end_stream = false) -> Result<empty> {
-        auto* s = find(id.to_primitive());
-        if (local_shutdown_ || ! s || s->reset || s->local_end || bytes.len() > writable(id))
+        auto s = find(id.to_primitive());
+        if (local_shutdown_ || ! s || (*s)->reset || (*s)->local_end || bytes.len() > writable(id))
             return Err(Error::Stream(u32(id), u32(5)));
         auto n = bytes.len().to_primitive();
-        s->send_window -= n;
+        (*s)->send_window -= n;
         connection_send_ -= n;
         emit(0, end_stream ? 1 : 0, id.to_primitive(), rstd::move(bytes));
-        s->local_end = end_stream;
+        (*s)->local_end = end_stream;
         return Ok(empty {});
     }
     auto trailers(u32 id, const Headers& headers) -> Result<empty> {
-        auto* s = find(id.to_primitive());
-        if (local_shutdown_ || ! s || s->reset || s->local_end)
+        auto s = find(id.to_primitive());
+        if (local_shutdown_ || ! s || (*s)->reset || (*s)->local_end)
             return Err(Error::Stream(u32(id), u32(5)));
         if (validate_trailers(headers).is_err()) return Err(Error::Stream(u32(id), u32(1)));
         Vec<Field> fields;
@@ -554,24 +555,24 @@ public:
         }
         auto block = rstd_try(encode_fields(fields.as_slice(), limits_.header_bytes));
         send_headers(id.to_primitive(), rstd::move(block), true);
-        s->local_end = true;
+        (*s)->local_end = true;
         return Ok(empty {});
     }
     void consume(u32 id, usize count) {
-        auto* s = find(id.to_primitive());
-        if (! s || s->reset) return;
+        auto s = find(id.to_primitive());
+        if (! s || (*s)->reset) return;
         unsigned n = static_cast<unsigned>(count.to_primitive());
-        if (n > s->outstanding) n = s->outstanding;
-        s->outstanding -= n;
+        if (n > (*s)->outstanding) n = (*s)->outstanding;
+        (*s)->outstanding -= n;
         connection_outstanding_ -= n;
         connection_receive_ += n;
         update(0, n);
-        s->receive_window += n;
-        if (! s->remote_end) update(s->id, n);
+        (*s)->receive_window += n;
+        if (! (*s)->remote_end) update((*s)->id, n);
     }
     void reset(u32 id, u32 code = u32(8)) {
-        auto* s = find(id.to_primitive());
-        if (s) reset_stream(*s, code.to_primitive());
+        auto s = find(id.to_primitive());
+        if (s) reset_stream(**s, code.to_primitive());
     }
     void forget(u32 id) {
         for (usize i; i < streams_.len(); ++i)

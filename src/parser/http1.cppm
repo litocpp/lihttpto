@@ -103,17 +103,6 @@ auto parse_version(Cursor& cursor, bool metadata = false) -> ParseResult<Version
     return Ok(Version { u8(major->to_primitive() - '0'), u8(minor->to_primitive() - '0') });
 }
 
-auto equals(slice<u8> input, Span span, const char* expected) noexcept -> bool {
-    auto size = usize(rstd::strlen(expected));
-    if (span.size() != size) return false;
-    for (usize offset {}; offset < size; ++offset) {
-        if (input[span.begin + offset] != u8(expected[offset.to_primitive()])) {
-            return false;
-        }
-    }
-    return true;
-}
-
 auto valid_connect_target(slice<u8> input, Span target) noexcept -> bool {
     usize colon = target.end;
     if (input[target.begin] == u8('[')) {
@@ -138,9 +127,8 @@ auto valid_connect_target(slice<u8> input, Span target) noexcept -> bool {
 }
 
 auto validate_request_target(slice<u8> input, Span method, Span target) -> ParseResult<empty> {
-    auto target_bytes =
-        slice<u8>::from_raw_parts(input.as_raw_ptr() + target.begin.to_primitive(), target.size());
-    auto target_text = rstd::str_::from_utf8(target_bytes);
+    auto target_bytes = input.subslice(target.begin, target.size());
+    auto target_text  = rstd::str_::from_utf8(target_bytes);
     if (target_text.is_err()) {
         return Err(ParseFailure { Expectation::RequestTarget(),
                                   target.begin + target_text.unwrap_err().valid_up_to(),
@@ -148,7 +136,8 @@ auto validate_request_target(slice<u8> input, Span method, Span target) -> Parse
     }
 
     if (target.size() == usize(1) && input[target.begin] == u8('*')) return Ok(empty {});
-    if (equals(input, method, "CONNECT") && valid_connect_target(input, target)) {
+    if (input.subslice(method.begin, method.size()) == "CONNECT"_bytes &&
+        valid_connect_target(input, target)) {
         return Ok(empty {});
     }
 
@@ -176,7 +165,7 @@ auto validate_request_target(slice<u8> input, Span method, Span target) -> Parse
 
 auto parse_request_line(slice<u8> input) -> ParseResult<StartLine> {
     auto cursor = Cursor { input };
-    auto method = take_while1(cursor, ascii::tchar);
+    auto method = take_while1<ascii::tchar>(cursor);
     if (method.is_err()) {
         return Err(ParseFailure { Expectation::Method(), cursor.offset(), false, cursor.at_end() });
     }
@@ -187,7 +176,7 @@ auto parse_request_line(slice<u8> input) -> ParseResult<StartLine> {
         return Err(ParseFailure { Expectation::Method(), cursor.offset(), true, cursor.at_end() });
     }
 
-    auto target = take_while1(cursor, is_target_byte);
+    auto target = take_while1<is_target_byte>(cursor);
     if (target.is_err()) {
         return Err(
             ParseFailure { Expectation::RequestTarget(), cursor.offset(), true, cursor.at_end() });

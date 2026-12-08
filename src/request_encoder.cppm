@@ -36,8 +36,12 @@ public:
                      const Headers*      trailers    = nullptr,
                      TargetForm          target_form = TargetForm::Origin)
         -> Result<RequestEncoder, ResponseError> {
-        if (trailers && validate_trailers(*trailers).is_err())
-            return Err(ResponseError::InvalidTrailer);
+        if (trailers) {
+            [[unsafe]] {
+                if (validate_trailers(*trailers).is_err())
+                    return Err(ResponseError::InvalidTrailer);
+            }
+        }
         auto origin = parts.url.http_origin();
         if (origin.is_none() || parts.url.userinfo().is_some() ||
             parts.method.as_ref() == "CONNECT"_str)
@@ -70,7 +74,10 @@ public:
                 return Err(ResponseError::ReservedHeader);
             else if (field.name.matches("connection"_str)) {
                 bool upgrade = false;
-                if (! parse_connection(field.value.as_slice(), close, persistent, &upgrade) ||
+                if (! parse_connection(field.value.as_slice(),
+                                       close,
+                                       persistent,
+                                       Some(mut_ref<bool>::from_ref(upgrade))) ||
                     upgrade)
                     return Err(ResponseError::InvalidHeader);
             } else if (field.name.matches("expect"_str) &&

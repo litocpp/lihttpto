@@ -90,8 +90,10 @@ auto content_length(const Headers& headers) -> Result<Option<u64>, DecodeError> 
     return Ok(result);
 }
 
-auto parse_connection(slice<u8> bytes, bool& close, bool& persistent, bool* upgrade = nullptr)
-    -> bool {
+auto parse_connection(slice<u8>             bytes,
+                      bool&                 close,
+                      bool&                 persistent,
+                      Option<mut_ref<bool>> upgrade = None()) -> bool {
     rstd::parse::TextCursor cursor { rstd::parse::Input<u8>(bytes) };
     while (! cursor.is_eof()) {
         (void)rstd::parse::consume_while(cursor, ows);
@@ -102,7 +104,7 @@ auto parse_connection(slice<u8> bytes, bool& close, bool& persistent, bool* upgr
         auto value = cursor.view(*token);
         close      = close || ascii_equal(value, "close"_str);
         persistent = persistent || ascii_equal(value, "keep-alive"_str);
-        if (upgrade) *upgrade = *upgrade || ascii_equal(value, "upgrade"_str);
+        if (upgrade && ascii_equal(value, "upgrade"_str)) **upgrade = true;
         (void)rstd::parse::consume_while(cursor, ows);
         if (! cursor.is_eof() && rstd::parse::consume_literal(cursor, ","_str).is_none())
             return false;
@@ -202,7 +204,7 @@ public:
             auto available = limits_.total_bytes - total_;
             if (count > available) count = available;
             auto remaining = cursor.remaining_input();
-            auto fragment  = slice<u8>::from_raw_parts(remaining.as_raw_ptr(), count);
+            auto fragment  = remaining.subslice(usize(), count);
             auto progress  = state_ == State::RequestLine ? request_line_.feed(fragment)
                                                           : header_line_.feed(fragment);
             if (progress.is_err()) return fail(progress.unwrap_err());

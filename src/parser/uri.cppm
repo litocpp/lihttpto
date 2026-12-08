@@ -77,17 +77,17 @@ auto consume_pct_encoded(Cursor& cursor) -> ParseResult<Span> {
     return Ok(cursor.span_from(begin));
 }
 
-auto consume_component_char(Cursor& cursor, Predicate direct, Expectation expected)
-    -> ParseResult<Span> {
+template<auto predicate>
+auto consume_component_char(Cursor& cursor, Expectation expected) -> ParseResult<Span> {
     auto next = cursor.peek();
     if (next.is_none()) {
         return Err(ParseFailure { rstd::move(expected), cursor.offset(), false, true });
     }
     if (next->to_primitive() == '%') return consume_pct_encoded(cursor);
-    if (! direct(*next)) {
+    if (! predicate(*next)) {
         return Err(ParseFailure { rstd::move(expected), cursor.offset() });
     }
-    return take_if(cursor, direct);
+    return take_if<predicate>(cursor);
 }
 
 auto parse_scheme(Cursor& cursor) -> ParseResult<OptionalSpan> {
@@ -96,7 +96,7 @@ auto parse_scheme(Cursor& cursor) -> ParseResult<OptionalSpan> {
     if (first.is_none() || ! rstd::ascii::is_alpha(*first)) return Ok(OptionalSpan {});
 
     cursor.advance(usize(1));
-    (void)take_while(cursor, is_scheme_char);
+    (void)take_while<is_scheme_char>(cursor);
     auto delimiter = cursor.peek();
     if (delimiter.is_none() || delimiter->to_primitive() != ':') {
         cursor.restore(begin);
@@ -116,11 +116,11 @@ auto parse_ipvfuture(Cursor& cursor) -> ParseResult<Span> {
     }
     cursor.advance(usize(1));
 
-    auto version = take_while1(cursor, rstd::ascii::is_hex_digit);
+    auto version = take_while1<rstd::ascii::is_hex_digit>(cursor);
     if (version.is_err()) return failure(Expectation::IpLiteral(), cursor);
     auto dot = take_byte(cursor, u8('.'));
     if (dot.is_err()) return failure(Expectation::IpLiteral(), cursor);
-    auto tail = take_while1(cursor, is_ipvfuture_tail);
+    auto tail = take_while1<is_ipvfuture_tail>(cursor);
     if (tail.is_err()) return failure(Expectation::IpLiteral(), cursor);
     return Ok(cursor.span_from(begin));
 }
@@ -299,7 +299,7 @@ auto parse_reg_name(Cursor& cursor) -> ParseResult<Span> {
     while (auto next = cursor.peek()) {
         auto raw = next->to_primitive();
         if (raw == ':' || raw == '/' || raw == '?' || raw == '#') break;
-        auto value = consume_component_char(cursor, is_reg_name_direct, Expectation::Host());
+        auto value = consume_component_char<is_reg_name_direct>(cursor, Expectation::Host());
         if (value.is_err()) {
             auto error = rstd::move(value).unwrap_err();
             error.commit();
@@ -326,7 +326,7 @@ auto parse_authority(Cursor& cursor, UriReference& output) -> ParseResult<Span> 
     if (next.is_some() && next->to_primitive() == ':') {
         cursor.advance(usize(1));
         auto port_begin = cursor.mark();
-        (void)take_while(cursor, rstd::ascii::is_digit);
+        (void)take_while<rstd::ascii::is_digit>(cursor);
         output.port = OptionalSpan { .span = cursor.span_from(port_begin), .present = true };
     }
 
@@ -339,12 +339,13 @@ auto parse_authority(Cursor& cursor, UriReference& output) -> ParseResult<Span> 
     return Ok(output.authority.span);
 }
 
-auto parse_segment(Cursor& cursor, Predicate direct) -> ParseResult<Span> {
+template<auto predicate>
+auto parse_segment(Cursor& cursor) -> ParseResult<Span> {
     auto begin = cursor.mark();
     while (auto next = cursor.peek()) {
         auto raw = next->to_primitive();
         if (raw == '/' || raw == '?' || raw == '#') break;
-        auto value = consume_component_char(cursor, direct, Expectation::Path());
+        auto value = consume_component_char<predicate>(cursor, Expectation::Path());
         if (value.is_err()) {
             auto error = rstd::move(value).unwrap_err();
             error.commit();
@@ -359,7 +360,7 @@ auto parse_path_abempty(Cursor& cursor) -> ParseResult<Span> {
         auto begin = input.mark();
         auto slash = take_byte(input, u8('/'));
         if (slash.is_err()) return Err(rstd::move(slash).unwrap_err());
-        auto segment = parse_segment(input, is_pchar_direct);
+        auto segment = parse_segment<is_pchar_direct>(input);
         if (segment.is_err()) return Err(rstd::move(segment).unwrap_err());
         return Ok(input.span_from(begin));
     });
@@ -373,12 +374,12 @@ auto parse_path_absolute(Cursor& cursor) -> ParseResult<Span> {
     auto next = cursor.peek();
     if (next.is_some() && next->to_primitive() == '/') return failure(Expectation::Path(), cursor);
     if (next.is_some() && next->to_primitive() != '?' && next->to_primitive() != '#') {
-        auto first = parse_segment(cursor, is_pchar_direct);
+        auto first = parse_segment<is_pchar_direct>(cursor);
         if (first.is_err()) return Err(rstd::move(first).unwrap_err());
         while (auto separator = cursor.peek()) {
             if (separator->to_primitive() != '/') break;
             cursor.advance(usize(1));
-            auto segment = parse_segment(cursor, is_pchar_direct);
+            auto segment = parse_segment<is_pchar_direct>(cursor);
             if (segment.is_err()) return Err(rstd::move(segment).unwrap_err());
         }
     }
@@ -387,14 +388,14 @@ auto parse_path_absolute(Cursor& cursor) -> ParseResult<Span> {
 
 auto parse_path_rootless(Cursor& cursor) -> ParseResult<Span> {
     auto begin = cursor.mark();
-    auto first = parse_segment(cursor, is_pchar_direct);
+    auto first = parse_segment<is_pchar_direct>(cursor);
     if (first.is_err()) return Err(rstd::move(first).unwrap_err());
     if (first.unwrap().is_empty()) return failure(Expectation::Path(), cursor);
 
     while (auto separator = cursor.peek()) {
         if (separator->to_primitive() != '/') break;
         cursor.advance(usize(1));
-        auto segment = parse_segment(cursor, is_pchar_direct);
+        auto segment = parse_segment<is_pchar_direct>(cursor);
         if (segment.is_err()) return Err(rstd::move(segment).unwrap_err());
     }
     return Ok(cursor.span_from(begin));
@@ -402,14 +403,14 @@ auto parse_path_rootless(Cursor& cursor) -> ParseResult<Span> {
 
 auto parse_path_noscheme(Cursor& cursor) -> ParseResult<Span> {
     auto begin = cursor.mark();
-    auto first = parse_segment(cursor, is_path_noscheme_direct);
+    auto first = parse_segment<is_path_noscheme_direct>(cursor);
     if (first.is_err()) return Err(rstd::move(first).unwrap_err());
     if (first.unwrap().is_empty()) return failure(Expectation::Path(), cursor, false);
 
     while (auto separator = cursor.peek()) {
         if (separator->to_primitive() != '/') break;
         cursor.advance(usize(1));
-        auto segment = parse_segment(cursor, is_pchar_direct);
+        auto segment = parse_segment<is_pchar_direct>(cursor);
         if (segment.is_err()) return Err(rstd::move(segment).unwrap_err());
     }
     return Ok(cursor.span_from(begin));
@@ -455,7 +456,7 @@ auto parse_suffix(Cursor& cursor, UriReference& output) -> ParseResult<Span> {
         auto query_begin = input.mark();
         while (auto value = input.peek()) {
             if (value->to_primitive() == '#') break;
-            auto parsed = consume_component_char(input, is_query_direct, Expectation::Query());
+            auto parsed = consume_component_char<is_query_direct>(input, Expectation::Query());
             if (parsed.is_err()) {
                 auto error = rstd::move(parsed).unwrap_err();
                 error.commit();
@@ -473,7 +474,7 @@ auto parse_suffix(Cursor& cursor, UriReference& output) -> ParseResult<Span> {
         if (delimiter.is_err()) return Err(rstd::move(delimiter).unwrap_err());
         auto fragment_begin = input.mark();
         while (! input.at_end()) {
-            auto parsed = consume_component_char(input, is_query_direct, Expectation::Fragment());
+            auto parsed = consume_component_char<is_query_direct>(input, Expectation::Fragment());
             if (parsed.is_err()) {
                 auto error = rstd::move(parsed).unwrap_err();
                 error.commit();

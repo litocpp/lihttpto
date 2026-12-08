@@ -21,7 +21,7 @@ class HeaderDecoder {
     auto                         line() -> Result<empty, DecodeError> {
         auto bytes = line_.as_slice();
         if (! bytes.is_empty() && bytes[bytes.len() - usize(1)] == u8('\r'))
-            bytes = slice<u8>::from_raw_parts(bytes.as_raw_ptr(), bytes.len() - usize(1));
+            bytes = bytes.subslice(usize(), bytes.len() - usize(1));
         if (bytes.is_empty()) {
             if (head_.headers.get_unique("Content-Type"_str).is_err())
                 return Err(DecodeError::Invalid());

@@ -18,6 +18,9 @@ struct BodyProgress {
     // Valid only while the caller keeps the input storage unchanged and alive.
     slice<u8>    data;
     DecodeStatus status;
+
+    // Payload occupies the end of the consumed input.
+    auto data_offset() const noexcept -> usize { return consumed - data.len(); }
 };
 } // namespace lihttpto
 
@@ -170,8 +173,7 @@ public:
             }
             auto fragment  = cursor.remaining_input();
             auto available = limits_.metadata_bytes - metadata_;
-            if (fragment.len() > available)
-                fragment = slice<u8>::from_raw_parts(fragment.as_raw_ptr(), available);
+            if (fragment.len() > available) fragment = fragment.subslice(usize(), available);
             auto progress =
                 state_ == State::Size ? size_line_.feed(fragment) : trailer_line_.feed(fragment);
             if (progress.is_err()) return fail(progress.unwrap_err());

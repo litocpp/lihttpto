@@ -21,13 +21,15 @@ auto make_start_line(slice<u8> input, parser::http1::StartLine parsed)
     -> rstd::Result<StartLine, HttpParseError> {
     RSTD_MATCH(rstd::move(parsed)) {
         RSTD_CASE(Request, value) {
-            auto method_text = rstd::str_::from_utf8_unchecked(slice<u8>::from_raw_parts(
-                input.as_raw_ptr() + value.method.begin.to_primitive(), value.method.size()));
-            auto method      = Method::parse(method_text);
+            auto method_text =
+                rstd::str_::from_utf8(input.subslice(value.method.begin, value.method.size()))
+                    .unwrap();
+            auto method = Method::parse(method_text);
             if (method.is_err()) return Err(rstd::move(method).unwrap_err());
 
-            auto target_text = rstd::str_::from_utf8_unchecked(slice<u8>::from_raw_parts(
-                input.as_raw_ptr() + value.target.begin.to_primitive(), value.target.size()));
+            auto target_text =
+                rstd::str_::from_utf8(input.subslice(value.target.begin, value.target.size()))
+                    .unwrap();
             return Ok(StartLine::Request(
                 MessageRequestLine { rstd::move(method).unwrap(),
                                      String::make(target_text),
@@ -36,9 +38,8 @@ auto make_start_line(slice<u8> input, parser::http1::StartLine parsed)
         RSTD_CASE(Response, value) {
             auto status = StatusCode::make(value.status);
             if (status.is_err()) return Err(rstd::move(status).unwrap_err());
-            auto reason_bytes = slice<u8>::from_raw_parts(
-                input.as_raw_ptr() + value.reason.begin.to_primitive(), value.reason.size());
-            auto reason = HeaderValue::make(reason_bytes);
+            auto reason_bytes = input.subslice(value.reason.begin, value.reason.size());
+            auto reason       = HeaderValue::make(reason_bytes);
             if (reason.is_err()) {
                 return Err(HttpParseError { HttpParseErrorKind::InvalidStartLine(),
                                             value.reason.begin + usize() });
@@ -149,7 +150,7 @@ auto StatusLine::status() const noexcept -> StatusCode {
 
 auto StatusLine::reason() const noexcept -> Option<ref<HeaderValue>> {
     if (reason_.is_none()) return None();
-    return Some(ref<HeaderValue>::from_raw_parts(&*reason_));
+    return Some(ref<HeaderValue>::from_ref(*reason_));
 }
 
 auto StatusLine::clone() const -> StatusLine {
@@ -227,7 +228,7 @@ auto Http1HeadParser::push(slice<u8> input) -> rstd::Result<Http1HeadEvent, Http
     auto previous_bytes = buffer_.len();
     auto available      = max_header_bytes_ - buffer_.len();
     auto count          = input.len() < available ? input.len() : available;
-    buffer_.extend_from_slice(slice<u8>::from_raw_parts(input.as_raw_ptr(), count));
+    buffer_.extend_from_slice(input.subslice(usize(), count));
 
     while (scan_ + usize(1) < buffer_.len()) {
         if (static_cast<u8>(buffer_[scan_]).to_primitive() != '\r' ||
@@ -240,8 +241,7 @@ auto Http1HeadParser::push(slice<u8> input) -> rstd::Result<Http1HeadEvent, Http
         if (line_end > max_header_bytes_) {
             return Err(HttpParseError { HttpParseErrorKind::HeaderTooLarge(), max_header_bytes_ });
         }
-        auto line = slice<u8>::from_raw_parts(
-            buffer_.as_slice().as_raw_ptr() + line_start_.to_primitive(), line_end - line_start_);
+        auto line   = buffer_.as_slice().subslice(line_start_, line_end - line_start_);
         auto base   = line_start_;
         line_start_ = line_end;
         scan_       = line_end;
@@ -263,7 +263,7 @@ auto Http1HeadParser::push(slice<u8> input) -> rstd::Result<Http1HeadEvent, Http
                 line_start_ - previous_bytes));
         }
 
-        auto content = slice<u8>::from_raw_parts(line.as_raw_ptr(), line.len() - usize(2));
+        auto content = line.subslice(usize(), line.len() - usize(2));
         auto field   = Header::parse_line(content);
         if (field.is_err())
             return Err(HttpParseError { HttpParseErrorKind::InvalidHeaderLine(),
@@ -290,7 +290,7 @@ auto Http1FieldSectionParser::push(slice<u8> input)
     failed_        = true;
     auto available = max_header_bytes_ - buffer_.len();
     auto count     = input.len() < available ? input.len() : available;
-    buffer_.extend_from_slice(slice<u8>::from_raw_parts(input.as_raw_ptr(), count));
+    buffer_.extend_from_slice(input.subslice(usize(), count));
 
     while (scan_ + usize(1) < buffer_.len()) {
         if (static_cast<u8>(buffer_[scan_]).to_primitive() != '\r' ||
@@ -303,8 +303,7 @@ auto Http1FieldSectionParser::push(slice<u8> input)
         if (line_end > max_header_bytes_) {
             return Err(HttpParseError { HttpParseErrorKind::HeaderTooLarge(), max_header_bytes_ });
         }
-        auto line = slice<u8>::from_raw_parts(
-            buffer_.as_slice().as_raw_ptr() + line_start_.to_primitive(), line_end - line_start_);
+        auto line   = buffer_.as_slice().subslice(line_start_, line_end - line_start_);
         auto base   = line_start_;
         line_start_ = line_end;
         scan_       = line_end;
@@ -314,7 +313,7 @@ auto Http1FieldSectionParser::push(slice<u8> input)
             return Ok(Http1FieldSectionEvent::Complete(rstd::move(fields_), line_start_));
         }
 
-        auto content = slice<u8>::from_raw_parts(line.as_raw_ptr(), line.len() - usize(2));
+        auto content = line.subslice(usize(), line.len() - usize(2));
         auto field   = Header::parse_line(content);
         if (field.is_err())
             return Err(HttpParseError { HttpParseErrorKind::InvalidHeaderLine(),

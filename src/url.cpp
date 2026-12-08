@@ -48,7 +48,7 @@ enum class UrlEncode
 
 auto url_encode(ref<str> input, UrlEncode set) -> String {
     auto           result = String::make();
-    constexpr char hex[]  = "0123456789ABCDEF";
+    constexpr auto hex    = "0123456789ABCDEF"_str;
     for (auto byte : input.as_bytes()) {
         auto c      = byte.to_primitive();
         bool encode = c < 0x20 || c > 0x7e;
@@ -63,8 +63,8 @@ auto url_encode(ref<str> input, UrlEncode set) -> String {
                       c == '\\' || c == ']' || c == '|';
         if (encode) {
             result.push_ascii(u8('%'));
-            result.push_ascii(u8(hex[c >> 4]));
-            result.push_ascii(u8(hex[c & 15]));
+            result.push_ascii(hex[usize(c >> 4)]);
+            result.push_ascii(hex[usize(c & 15)]);
         } else {
             result.push_ascii(byte);
         }
@@ -85,7 +85,7 @@ auto Url::Host::clone() const -> Host {
     result.kind = kind;
     result.text = text.clone();
     result.ipv4 = ipv4;
-    for (unsigned i = 0; i < 8; ++i) result.ipv6[i] = ipv6[i];
+    result.ipv6 = ipv6;
     return result;
 }
 
@@ -101,12 +101,12 @@ auto Url::Host::serialize() const -> String {
     }
     unsigned start = 8, length = 1;
     for (unsigned i = 0; i < 8;) {
-        if (ipv6[i] != u16()) {
+        if (ipv6[usize(i)] != u16()) {
             ++i;
             continue;
         }
         auto begin = i;
-        while (i < 8 && ipv6[i] == u16()) ++i;
+        while (i < 8 && ipv6[usize(i)] == u16()) ++i;
         if (i - begin > length) {
             start  = begin;
             length = i - begin;
@@ -120,7 +120,7 @@ auto Url::Host::serialize() const -> String {
             continue;
         }
         if (i != 0 && i != start + length) result.push_ascii(u8(':'));
-        result.push_str(rstd::format("{:x}", ipv6[i]).as_str());
+        result.push_str(rstd::format("{:x}", ipv6[usize(i)]).as_str());
         ++i;
     }
     result.push_ascii(u8(']'));
@@ -185,7 +185,8 @@ class UrlParser {
             if (part.is_empty()) return Err(invalid());
             if (part.contains("."_str)) {
                 if (pos != text.size() || count > 6) return Err(invalid());
-                unsigned octets[4] {}, n = 0;
+                array<unsigned, 4> octets {};
+                unsigned           n = 0;
                 for (auto item : url_parts(part)) {
                     if (n == 4 || item.is_empty() || item.size() > usize(3) ||
                         (item.size() > usize(1) && item[usize()] == u8('0')))
@@ -196,11 +197,11 @@ class UrlParser {
                         value = value * 10 + c.to_primitive() - '0';
                     }
                     if (value > 255) return Err(invalid());
-                    octets[n++] = value;
+                    octets[usize(n++)] = value;
                 }
                 if (n != 4) return Err(invalid());
-                host.ipv6[count++] = u16((octets[0] << 8) | octets[1]);
-                host.ipv6[count++] = u16((octets[2] << 8) | octets[3]);
+                host.ipv6[usize(count++)] = u16((octets[usize(0)] << 8) | octets[usize(1)]);
+                host.ipv6[usize(count++)] = u16((octets[usize(2)] << 8) | octets[usize(3)]);
                 break;
             }
             if (part.size() > usize(4)) return Err(invalid());
@@ -210,7 +211,7 @@ class UrlParser {
                 if (digit < 0) return Err(invalid());
                 value = value * 16 + static_cast<unsigned>(digit);
             }
-            host.ipv6[count++] = u16(value);
+            host.ipv6[usize(count++)] = u16(value);
             if (pos == text.size()) break;
             ++pos;
             if (pos < text.size() && text[pos] == u8(':')) {
@@ -224,8 +225,8 @@ class UrlParser {
             if (count == 8) return Err(invalid());
             auto gap = 8 - count;
             for (unsigned i = count; i > compress; --i) {
-                host.ipv6[i - 1 + gap] = host.ipv6[i - 1];
-                host.ipv6[i - 1]       = u16();
+                host.ipv6[usize(i - 1 + gap)] = host.ipv6[usize(i - 1)];
+                host.ipv6[usize(i - 1)]       = u16();
             }
         } else if (count != 8)
             return Err(invalid());
@@ -433,10 +434,10 @@ class UrlParser {
         tail(pos);
     }
 
-    auto file_url(usize pos, const Url::Record* base) -> Result<empty, UrlError> {
+    auto file_url(usize pos, Option<ref<Url::Record>> base) -> Result<empty, UrlError> {
         record_.scheme = String::make("file"_str);
         record_.host   = Some(Url::Host {});
-        if (base && base->scheme != "file"_str) base = nullptr;
+        if (base && (*base)->scheme != "file"_str) base = None();
         if (slash(pos)) {
             ++pos;
             if (slash(pos)) {
@@ -457,15 +458,15 @@ class UrlParser {
                 path(pos);
             } else {
                 if (base) {
-                    record_.host = Some(base->host->clone());
-                    if (! starts_drive(pos) && ! base->segments.is_empty() &&
-                        drive_letter(base->segments[usize()].as_str()))
-                        record_.segments.push(base->segments[usize()].clone());
+                    record_.host = Some((*base)->host->clone());
+                    if (! starts_drive(pos) && ! (*base)->segments.is_empty() &&
+                        drive_letter((*base)->segments[usize()].as_str()))
+                        record_.segments.push((*base)->segments[usize()].clone());
                 }
                 path(pos, false);
             }
         } else if (base) {
-            record_          = base->clone();
+            record_          = (*base)->clone();
             record_.fragment = None();
             if (pos == size() || at(pos) == u8('?') || at(pos) == u8('#'))
                 tail(pos);
@@ -529,7 +530,7 @@ public:
         input_.push_str(*input.get(chunk, end));
     }
 
-    auto parse(const Url* base) -> Result<Url, UrlError> {
+    auto parse(Option<ref<Url::Record>> base) -> Result<Url, UrlError> {
         usize pos {};
         if (size() > usize() && rstd::ascii::is_alpha(at(pos))) {
             ++pos;
@@ -538,24 +539,24 @@ public:
                 ++pos;
         }
         if (pos == usize() || pos == size() || at(pos) != u8(':')) {
-            if (! base || base->record_.scheme.is_empty())
+            if (! base || (*base)->scheme.is_empty())
                 return Err(error(UrlErrorKind::MissingScheme(), usize()));
-            if (base->record_.scheme == "file"_str)
-                rstd_try(file_url(usize(), &base->record_));
+            if ((*base)->scheme == "file"_str)
+                rstd_try(file_url(usize(), base));
             else
-                rstd_try(relative(usize(), base->record_));
+                rstd_try(relative(usize(), **base));
             return Ok(Url(rstd::move(record_)));
         }
         record_.scheme = String::make(slice(usize(), pos));
         record_.scheme.as_mut_str().make_ascii_lowercase();
         ++pos;
         if (file()) {
-            rstd_try(file_url(pos, base ? &base->record_ : nullptr));
+            rstd_try(file_url(pos, base));
         } else if (special()) {
-            if (base && base->record_.scheme == record_.scheme &&
+            if (base && (*base)->scheme == record_.scheme &&
                 ! (pos + usize(1) < size() && at(pos) == u8('/') &&
                    at(pos + usize(1)) == u8('/'))) {
-                rstd_try(relative(pos, base->record_));
+                rstd_try(relative(pos, **base));
             } else {
                 while (slash(pos)) ++pos;
                 rstd_try(authority(pos));
@@ -635,10 +636,10 @@ void Url::serialize() {
 }
 
 auto Url::parse(ref<str> input) -> Result<Url, UrlError> {
-    return UrlParser(input).parse(nullptr);
+    return UrlParser(input).parse(None());
 }
 auto Url::parse(ref<str> input, const Url& base) -> Result<Url, UrlError> {
-    return UrlParser(input).parse(&base);
+    return UrlParser(input).parse(Some(ref<Url::Record>::from_ref(base.record_)));
 }
 auto Url::resolve(ref<str> input) const -> Result<Url, UrlError> {
     return parse(input, *this);
@@ -709,7 +710,7 @@ auto Url::to_file_path() const -> Result<rstd::path::PathBuf, UrlError> {
     return Ok(rstd::move(result));
 #else
     if (bytes.is_empty()) bytes.push(u8('/'));
-    return Ok(PathBuf::from(rstd::ffi::OsString::from_encoded_bytes_unchecked(rstd::move(bytes))));
+    return Ok(PathBuf::from(rstd::os::unix::ffi::OsStringExt::from_vec(rstd::move(bytes))));
 #endif
 }
 auto Url::parse_http(ref<str> input) -> Result<Url, UrlError> {
@@ -808,7 +809,7 @@ auto UrlOrigin::is_opaque() const -> bool {
 }
 auto UrlOrigin::tuple() const -> Option<ref<Tuple>> {
     if (tuple_.is_none()) return None();
-    return Some(ref<Tuple>::from_raw_parts(&*tuple_));
+    return Some(ref<Tuple>::from_ref(*tuple_));
 }
 auto UrlOrigin::serialize() const -> String {
     if (is_opaque()) return String::make("null"_str);
@@ -856,14 +857,14 @@ auto Url::numeric_address() const -> Option<rstd::net::SocketAddr> {
             SocketAddr::ipv4(Ipv4Addr::make(u8(v >> 24), u8(v >> 16), u8(v >> 8), u8(v)), *port));
     }
     if (host.kind == Host::Kind::Ipv6)
-        return Some(SocketAddr::ipv6(Ipv6Addr::make(host.ipv6[0],
-                                                    host.ipv6[1],
-                                                    host.ipv6[2],
-                                                    host.ipv6[3],
-                                                    host.ipv6[4],
-                                                    host.ipv6[5],
-                                                    host.ipv6[6],
-                                                    host.ipv6[7]),
+        return Some(SocketAddr::ipv6(Ipv6Addr::make(host.ipv6[usize(0)],
+                                                    host.ipv6[usize(1)],
+                                                    host.ipv6[usize(2)],
+                                                    host.ipv6[usize(3)],
+                                                    host.ipv6[usize(4)],
+                                                    host.ipv6[usize(5)],
+                                                    host.ipv6[usize(6)],
+                                                    host.ipv6[usize(7)]),
                                      *port));
     return None();
 }

@@ -113,7 +113,7 @@ public:
 
     auto line() const -> slice<u8> {
         if (state_ != State::Complete) rstd::panic("line is not complete");
-        return slice<u8>::from_raw_parts(bytes_.as_slice().as_raw_ptr(), bytes_.len() - usize(2));
+        return bytes_.as_slice().subslice(usize(), bytes_.len() - usize(2));
     }
     void reset() {
         bytes_.clear();

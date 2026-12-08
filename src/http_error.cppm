@@ -8,6 +8,7 @@ namespace lihttpto
 {
 
 using namespace rstd::prelude;
+using namespace rstd::literals;
 
 export struct UrlErrorKind {
     RSTD_ENUM(UrlErrorKind,
@@ -126,49 +127,50 @@ private:
     usize           offset_;
 };
 
-inline auto message(const UrlErrorKind& kind) noexcept -> const char* {
+inline auto message(const UrlErrorKind& kind) noexcept -> ref<str> {
     switch (kind.tag()) {
-    case UrlErrorKind::Tag::InvalidSyntax: return "invalid URL";
-    case UrlErrorKind::Tag::InvalidCharacter: return "invalid character in URL";
-    case UrlErrorKind::Tag::InvalidPercentEncoding: return "invalid percent encoding in URL";
-    case UrlErrorKind::Tag::InvalidIpAddress: return "invalid IP address in URL";
-    case UrlErrorKind::Tag::InvalidPort: return "invalid port in URL";
-    case UrlErrorKind::Tag::UnexpectedEnd: return "unexpected end of URL";
-    case UrlErrorKind::Tag::MissingScheme: return "URL needs a scheme or a base";
-    case UrlErrorKind::Tag::UnsupportedScheme: return "unsupported URL scheme";
-    case UrlErrorKind::Tag::UnsupportedHost: return "URL host requires IDNA processing";
-    case UrlErrorKind::Tag::MissingAuthority: return "HTTP URL is missing an authority";
-    case UrlErrorKind::Tag::MissingHost: return "HTTP URL is missing a host";
+    case UrlErrorKind::Tag::InvalidSyntax: return "invalid URL"_str;
+    case UrlErrorKind::Tag::InvalidCharacter: return "invalid character in URL"_str;
+    case UrlErrorKind::Tag::InvalidPercentEncoding: return "invalid percent encoding in URL"_str;
+    case UrlErrorKind::Tag::InvalidIpAddress: return "invalid IP address in URL"_str;
+    case UrlErrorKind::Tag::InvalidPort: return "invalid port in URL"_str;
+    case UrlErrorKind::Tag::UnexpectedEnd: return "unexpected end of URL"_str;
+    case UrlErrorKind::Tag::MissingScheme: return "URL needs a scheme or a base"_str;
+    case UrlErrorKind::Tag::UnsupportedScheme: return "unsupported URL scheme"_str;
+    case UrlErrorKind::Tag::UnsupportedHost: return "URL host requires IDNA processing"_str;
+    case UrlErrorKind::Tag::MissingAuthority: return "HTTP URL is missing an authority"_str;
+    case UrlErrorKind::Tag::MissingHost: return "HTTP URL is missing a host"_str;
     }
     rstd::unreachable();
 }
 
-inline auto message(const HttpParseErrorKind& kind) noexcept -> const char* {
+inline auto message(const HttpParseErrorKind& kind) noexcept -> ref<str> {
     switch (kind.tag()) {
-    case HttpParseErrorKind::Tag::InvalidStartLine: return "invalid HTTP start line";
-    case HttpParseErrorKind::Tag::InvalidHeaderLine: return "invalid HTTP field line";
-    case HttpParseErrorKind::Tag::InvalidSyntax: return "invalid HTTP message syntax";
-    case HttpParseErrorKind::Tag::HeaderTooLarge: return "HTTP field section is too large";
-    case HttpParseErrorKind::Tag::UnexpectedEof: return "unexpected end of HTTP message head";
+    case HttpParseErrorKind::Tag::InvalidStartLine: return "invalid HTTP start line"_str;
+    case HttpParseErrorKind::Tag::InvalidHeaderLine: return "invalid HTTP field line"_str;
+    case HttpParseErrorKind::Tag::InvalidSyntax: return "invalid HTTP message syntax"_str;
+    case HttpParseErrorKind::Tag::HeaderTooLarge: return "HTTP field section is too large"_str;
+    case HttpParseErrorKind::Tag::UnexpectedEof: return "unexpected end of HTTP message head"_str;
     }
     rstd::unreachable();
 }
 
-inline auto message(const QueryErrorKind& kind) noexcept -> const char* {
+inline auto message(const QueryErrorKind& kind) noexcept -> ref<str> {
     switch (kind.tag()) {
-    case QueryErrorKind::Tag::InvalidPercentEncoding: return "invalid percent encoding in query";
-    case QueryErrorKind::Tag::InvalidUtf8: return "invalid UTF-8 in query";
+    case QueryErrorKind::Tag::InvalidPercentEncoding:
+        return "invalid percent encoding in query"_str;
+    case QueryErrorKind::Tag::InvalidUtf8: return "invalid UTF-8 in query"_str;
     }
     rstd::unreachable();
 }
 
-inline auto message(const CookieErrorKind& kind) noexcept -> const char* {
+inline auto message(const CookieErrorKind& kind) noexcept -> ref<str> {
     switch (kind.tag()) {
-    case CookieErrorKind::Tag::EmptyName: return "empty cookie name";
-    case CookieErrorKind::Tag::InvalidName: return "invalid cookie name";
-    case CookieErrorKind::Tag::InvalidValue: return "invalid cookie value";
-    case CookieErrorKind::Tag::InvalidAttribute: return "invalid cookie attribute";
-    case CookieErrorKind::Tag::InvalidSyntax: return "invalid cookie syntax";
+    case CookieErrorKind::Tag::EmptyName: return "empty cookie name"_str;
+    case CookieErrorKind::Tag::InvalidName: return "invalid cookie name"_str;
+    case CookieErrorKind::Tag::InvalidValue: return "invalid cookie value"_str;
+    case CookieErrorKind::Tag::InvalidAttribute: return "invalid cookie attribute"_str;
+    case CookieErrorKind::Tag::InvalidSyntax: return "invalid cookie syntax"_str;
     }
     rstd::unreachable();
 }
@@ -181,32 +183,28 @@ namespace rstd
 export template<>
 struct Impl<fmt::Display, lihttpto::UrlError> : ImplBase<lihttpto::UrlError> {
     auto fmt(fmt::Formatter& formatter) const -> bool {
-        auto* message = lihttpto::message(this->self().kind());
-        return formatter.write_raw(message, rstd::strlen(message));
+        return formatter.write_str(lihttpto::message(this->self().kind()));
     }
 };
 
 export template<>
 struct Impl<fmt::Display, lihttpto::HttpParseError> : ImplBase<lihttpto::HttpParseError> {
     auto fmt(fmt::Formatter& formatter) const -> bool {
-        auto* message = lihttpto::message(this->self().kind());
-        return formatter.write_raw(message, rstd::strlen(message));
+        return formatter.write_str(lihttpto::message(this->self().kind()));
     }
 };
 
 export template<>
 struct Impl<fmt::Display, lihttpto::QueryError> : ImplBase<lihttpto::QueryError> {
     auto fmt(fmt::Formatter& formatter) const -> bool {
-        auto* message = lihttpto::message(this->self().kind());
-        return formatter.write_raw(message, rstd::strlen(message));
+        return formatter.write_str(lihttpto::message(this->self().kind()));
     }
 };
 
 export template<>
 struct Impl<fmt::Display, lihttpto::CookieError> : ImplBase<lihttpto::CookieError> {
     auto fmt(fmt::Formatter& formatter) const -> bool {
-        auto* message = lihttpto::message(this->self().kind());
-        return formatter.write_raw(message, rstd::strlen(message));
+        return formatter.write_str(lihttpto::message(this->self().kind()));
     }
 };
 

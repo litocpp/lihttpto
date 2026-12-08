@@ -49,18 +49,17 @@ public:
                 framing.kind = version == Version::Http11 ? BodyKind::Chunked : BodyKind::UntilEof;
         }
         if (framing.kind == BodyKind::UntilEof) keep_alive = false;
-        auto bytes = encode_response_metadata(
-            status,
-            head.headers.as_slice(),
-            length,
-            method.as_ref(),
-            version,
-            keep_alive,
-            metadata_limit,
-            framing.kind == BodyKind::Chunked,
-            head.reason.is_some()
-                ? Some(ref<HeaderValue>::from_raw_parts(rstd::addressof(*head.reason)))
-                : None<ref<HeaderValue>>());
+        auto bytes = encode_response_metadata(status,
+                                              head.headers.as_slice(),
+                                              length,
+                                              method.as_ref(),
+                                              version,
+                                              keep_alive,
+                                              metadata_limit,
+                                              framing.kind == BodyKind::Chunked,
+                                              head.reason.is_some()
+                                                  ? Some(ref<HeaderValue>::from_ref(*head.reason))
+                                                  : None<ref<HeaderValue>>());
         if (bytes.is_err()) return Err(bytes.unwrap_err());
         return Ok(ResponseEncoder(rstd::move(bytes).unwrap(), framing, keep_alive, metadata_limit));
     }

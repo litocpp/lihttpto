@@ -155,6 +155,7 @@ void hpack_integer(Vec<u8>& out, unsigned long long n, unsigned prefix, unsigned
 }
 auto hpack_string(slice<u8> bytes, usize& at, usize limit) -> Result<Bytes> {
     if (at >= bytes.len()) return Err(Error::Compression());
+    auto nodes   = slice<int[3]>::from_array(huffman_nodes);
     bool huffman = (bytes[at] & u8(128)) != u8();
     auto count   = rstd_try(hpack_integer(bytes, at, 7));
     if (count > u64((bytes.len() - at).to_primitive())) return Err(Error::Compression());
@@ -170,11 +171,11 @@ auto hpack_string(slice<u8> bytes, usize& at, usize limit) -> Result<Bytes> {
             auto byte = bytes[at++].to_primitive();
             for (int bit = 7; bit >= 0; --bit) {
                 unsigned value = (byte >> bit) & 1;
-                node           = huffman_nodes[node][value];
+                node           = slice<int>::from_array(nodes[usize(node)])[usize(value)];
                 if (node < 0) return Err(Error::Compression());
                 ++trailing;
                 pattern    = (pattern << 1) | value;
-                int symbol = huffman_nodes[node][2];
+                int symbol = slice<int>::from_array(nodes[usize(node)])[usize(2)];
                 if (symbol >= 0) {
                     if (symbol == 256) return Err(Error::Compression());
                     if (output.len() == limit) return Err(Error::TooLarge());
@@ -206,7 +207,8 @@ export class HpackDecoder {
     auto indexed(u64 index) const -> Result<Field> {
         if (index == u64()) return Err(Error::Compression());
         if (index <= u64(61)) {
-            const auto& row = static_fields[index.to_primitive() - 1];
+            const auto& row =
+                slice<StaticField>::from_array(static_fields)[usize(index.to_primitive() - 1)];
             return Ok(Field {
                 String::make(row.name), Bytes::copy_from_slice(row.value.as_bytes()), false });
         }
@@ -273,15 +275,16 @@ public:
 export auto encode_fields(slice<Field> fields, usize limit = usize(65536)) -> Result<Bytes> {
     Vec<u8> out;
     usize   size;
+    auto    entries = slice<StaticField>::from_array(static_fields);
     for (const auto& field : fields) {
         auto count = field.name.len() + field.value.len() + usize(32);
         if (count > limit - size) return Err(Error::TooLarge());
         size += count;
         unsigned name = 0, exact = 0;
         for (unsigned i = 0; i < 61; ++i) {
-            if (field.name != static_fields[i].name) continue;
+            if (field.name != entries[usize(i)].name) continue;
             if (! name) name = i + 1;
-            if (field.value.as_slice() == static_fields[i].value.as_bytes()) exact = i + 1;
+            if (field.value.as_slice() == entries[usize(i)].value.as_bytes()) exact = i + 1;
         }
         if (exact && ! field.sensitive)
             hpack_integer(out, exact, 7, 128);

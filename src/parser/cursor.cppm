@@ -152,16 +152,13 @@ public:
 
     [[nodiscard]]
     constexpr auto slice(Span span) const noexcept -> rstd::slice<u8> {
-        return rstd::slice<u8>::from_raw_parts(input_.as_raw_ptr() + span.begin.to_primitive(),
-                                               span.size());
+        return input_.subslice(span.begin, span.size());
     }
 
 private:
     rstd::slice<u8> input_;
     usize           offset_ {};
 };
-
-using Predicate = bool (*)(u8) noexcept;
 
 [[nodiscard]]
 constexpr auto farther(ParseFailure left, ParseFailure right) noexcept -> ParseFailure {
@@ -187,8 +184,9 @@ constexpr auto take_byte(Cursor& cursor, u8 expected) noexcept -> ParseResult<Sp
     return Ok(cursor.span_from(mark));
 }
 
+template<auto predicate>
 [[nodiscard]]
-constexpr auto take_if(Cursor& cursor, Predicate predicate) noexcept -> ParseResult<Span> {
+constexpr auto take_if(Cursor& cursor) noexcept -> ParseResult<Span> {
     auto mark = cursor.mark();
     auto next = cursor.peek();
     if (next.is_none()) {
@@ -201,8 +199,9 @@ constexpr auto take_if(Cursor& cursor, Predicate predicate) noexcept -> ParseRes
     return Ok(cursor.span_from(mark));
 }
 
+template<auto predicate>
 [[nodiscard]]
-constexpr auto take_while(Cursor& cursor, Predicate predicate) noexcept -> Span {
+constexpr auto take_while(Cursor& cursor) noexcept -> Span {
     auto mark = cursor.mark();
     while (auto next = cursor.peek()) {
         if (! predicate(*next)) break;
@@ -211,9 +210,10 @@ constexpr auto take_while(Cursor& cursor, Predicate predicate) noexcept -> Span 
     return cursor.span_from(mark);
 }
 
+template<auto predicate>
 [[nodiscard]]
-constexpr auto take_while1(Cursor& cursor, Predicate predicate) noexcept -> ParseResult<Span> {
-    auto span = take_while(cursor, predicate);
+constexpr auto take_while1(Cursor& cursor) noexcept -> ParseResult<Span> {
+    auto span = take_while<predicate>(cursor);
     if (! span.is_empty()) return Ok(span);
     return Err(ParseFailure { Expectation::AsciiClass(), cursor.offset(), false, cursor.at_end() });
 }

@@ -88,7 +88,10 @@ public:
         bool close = false, persistent = false, upgrade = false;
         for (const auto& field : head.headers)
             if (field.name.matches("connection"_str) &&
-                ! parse_connection(field.value.as_slice(), close, persistent, &upgrade))
+                ! parse_connection(field.value.as_slice(),
+                                   close,
+                                   persistent,
+                                   Some(mut_ref<bool>::from_ref(upgrade))))
                 return Err(DecodeError::InvalidHeader);
         if (head.status.value() == u16(101) || upgrade) return Err(DecodeError::UnsupportedTarget);
         bool informational = head.status.value() < u16(200);

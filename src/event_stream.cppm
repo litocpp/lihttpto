@@ -44,7 +44,7 @@ export auto encode_event(const ServerEvent& event, usize limit = usize(4 * 1024 
     usize start {};
     for (usize i {}; i <= data.len(); ++i) {
         if (i != data.len() && data[i] != u8('\r') && data[i] != u8('\n')) continue;
-        auto line = slice<u8>::from_raw_parts(data.as_raw_ptr() + start.to_primitive(), i - start);
+        auto line = data.subslice(start, i - start);
         if (! append("data: "_str.as_bytes()) || ! append(line) || ! append("\n"_str.as_bytes()))
             return Err(EventStreamError::LimitExceeded);
         if (i != data.len() && data[i] == u8('\r') && i + usize(1) < data.len() &&

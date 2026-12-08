@@ -12,7 +12,7 @@ using rstd::vec::Vec;
 namespace
 {
 
-constexpr char hex_digits[] = "0123456789ABCDEF";
+constexpr auto hex_digits = "0123456789ABCDEF"_str;
 
 auto hex_value(u8 value) noexcept -> Option<u8> {
     auto raw = value.to_primitive();
@@ -87,8 +87,8 @@ auto encode(ref<str> input, bool form) -> String {
             output.push_ascii(u8('+'));
         } else {
             output.push_ascii(u8('%'));
-            output.push_ascii(u8(hex_digits[raw >> 4]));
-            output.push_ascii(u8(hex_digits[raw & 0x0f]));
+            output.push_ascii(hex_digits[usize(raw >> 4)]);
+            output.push_ascii(hex_digits[usize(raw & 0x0f)]);
         }
     }
     return output;

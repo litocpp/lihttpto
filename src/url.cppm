@@ -49,12 +49,12 @@ export class Url : public DefaultInClass<Url, Clone> {
             Ipv6,
             Opaque
         };
-        Kind   kind = Kind::Domain;
-        String text;
-        u32    ipv4 {};
-        u16    ipv6[8] {};
-        auto   clone() const -> Host;
-        auto   serialize() const -> String;
+        Kind          kind = Kind::Domain;
+        String        text;
+        u32           ipv4 {};
+        array<u16, 8> ipv6 {};
+        auto          clone() const -> Host;
+        auto          serialize() const -> String;
     };
     struct Record {
         String         scheme;

@@ -61,13 +61,11 @@ public:
         while (end > begin && ows(bytes[end - usize(1)])) --end;
         usize slash = begin;
         while (slash < end && bytes[slash] != u8('/')) ++slash;
-        auto name =
-            slice<u8>::from_raw_parts(bytes.as_raw_ptr() + begin.to_primitive(), slash - begin);
+        auto name = bytes.subslice(begin, slash - begin);
         if (! ascii_equal(name, name_.as_str())) return false;
         if (slash == end) return version_.is_none();
         if (version_.is_none()) return false;
-        auto version = slice<u8>::from_raw_parts(bytes.as_raw_ptr() + slash.to_primitive() + 1,
-                                                 end - slash - usize(1));
+        auto version = bytes.subslice(slash + usize(1), end - slash - usize(1));
         return version == version_->as_str().as_bytes();
     }
 };
@@ -165,7 +163,10 @@ public:
                 header.name.matches("transfer-encoding"_str))
                 return Err(UpgradeError::InvalidFraming);
             if (header.name.matches("connection"_str) &&
-                ! parse_connection(header.value.as_slice(), close, persistent, &upgrade))
+                ! parse_connection(header.value.as_slice(),
+                                   close,
+                                   persistent,
+                                   Some(mut_ref<bool>::from_ref(upgrade))))
                 return Err(UpgradeError::InvalidConnection);
             if (header.name.matches("upgrade"_str)) {
                 if (++protocols > 1 || ! protocol.matches(header.value.as_slice()))
@@ -215,7 +216,10 @@ public:
         for (const auto& header : request.headers) {
             if (header.name.matches("expect"_str)) return Err(UpgradeError::InvalidRequest);
             if (header.name.matches("connection"_str) &&
-                ! parse_connection(header.value.as_slice(), close, persistent, &upgrade))
+                ! parse_connection(header.value.as_slice(),
+                                   close,
+                                   persistent,
+                                   Some(mut_ref<bool>::from_ref(upgrade))))
                 return Err(UpgradeError::InvalidConnection);
             if (! header.name.matches("upgrade"_str)) continue;
             rstd::parse::TextCursor cursor { rstd::parse::Input<u8>(header.value.as_slice()) };
