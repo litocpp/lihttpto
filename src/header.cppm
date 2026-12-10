@@ -6,6 +6,31 @@ export import :syntax;
 import rstd;
 using namespace rstd::prelude;
 using namespace rstd::literals;
+using rstd::alloc::ArcAllocator;
+
+namespace lihttpto::detail
+{
+using ScopedHeaderBytes = Box<u8[], ArcAllocator>;
+
+class HeaderBytes {
+    RSTD_ENUM(HeaderBytes, (Global, (Vec<u8> bytes;)), (Scoped, (ScopedHeaderBytes bytes;)))
+
+public:
+    static auto copy(slice<u8> bytes) -> HeaderBytes { return Global(Vec<u8>::from(bytes)); }
+    static auto copy_in(slice<u8> bytes, const ArcAllocator& allocator) -> HeaderBytes {
+        if (allocator.as_ref() == ::alloc::allocator_ref(::alloc::GLOBAL)) return copy(bytes);
+        auto stored = Vec<u8, ArcAllocator>::with_capacity_in(bytes.len(), allocator.clone());
+        stored.extend_from_slice(bytes);
+        return Scoped(stored.into_boxed_slice());
+    }
+    auto as_slice() const -> slice<u8> {
+        return is_Global() ? as_Global().bytes.as_slice() : as_Scoped().bytes.deref();
+    }
+    auto clone() const -> HeaderBytes {
+        return is_Global() ? Global(as_Global().bytes.clone()) : Scoped(as_Scoped().bytes.clone());
+    }
+};
+} // namespace lihttpto::detail
 
 export namespace lihttpto
 {
@@ -22,8 +47,8 @@ public:
 };
 class HeaderName : public DefaultInClass<HeaderName, Clone> {
     friend struct Header;
-    String text_;
-    explicit HeaderName(String text): text_(rstd::move(text)) {}
+    detail::HeaderBytes text_;
+    explicit HeaderName(detail::HeaderBytes text): text_(rstd::move(text)) {}
 
     static auto validate(ref<str> text) -> Result<empty, HeaderError> {
         rstd::parse::TextCursor cursor(rstd::parse::text_input(text));
@@ -35,21 +60,29 @@ class HeaderName : public DefaultInClass<HeaderName, Clone> {
 public:
     static auto make(ref<str> text) -> Result<HeaderName, HeaderError> {
         rstd_try(validate(text));
-        return Ok(HeaderName { String::make(text) });
+        return Ok(HeaderName { detail::HeaderBytes::copy(text.as_bytes()) });
     }
     static auto make(String text) -> Result<HeaderName, HeaderError> {
         rstd_try(validate(text.as_str()));
-        return Ok(HeaderName { rstd::move(text) });
+        return Ok(HeaderName { detail::HeaderBytes::Global(rstd::move(text).into_bytes()) });
     }
-    auto as_str() const -> ref<str> { return text_.as_str(); }
+    static auto make_in(ref<str> text, const ArcAllocator& allocator)
+        -> Result<HeaderName, HeaderError> {
+        rstd_try(validate(text));
+        return Ok(HeaderName { detail::HeaderBytes::copy_in(text.as_bytes(), allocator) });
+    }
+    auto as_str() const -> ref<str> {
+        [[unsafe]] { return rstd::str_::from_utf8_unchecked(text_.as_slice()); }
+    }
     auto clone() const -> HeaderName { return HeaderName { text_.clone() }; }
-    auto matches(ref<str> name) const -> bool {
-        return ascii_equal(text_.as_str().as_bytes(), name);
+    auto clone_in(const ArcAllocator& allocator) const -> HeaderName {
+        return HeaderName { detail::HeaderBytes::copy_in(text_.as_slice(), allocator) };
     }
+    auto matches(ref<str> name) const -> bool { return ascii_equal(text_.as_slice(), name); }
 };
 class HeaderValue : public DefaultInClass<HeaderValue, Clone> {
-    Vec<u8> bytes_;
-    explicit HeaderValue(Vec<u8> bytes): bytes_(rstd::move(bytes)) {}
+    detail::HeaderBytes bytes_;
+    explicit HeaderValue(detail::HeaderBytes bytes): bytes_(rstd::move(bytes)) {}
 
     static auto validate(slice<u8> bytes) -> Result<empty, HeaderError> {
         usize offset {};
@@ -64,15 +97,23 @@ class HeaderValue : public DefaultInClass<HeaderValue, Clone> {
 public:
     static auto make(slice<u8> bytes) -> Result<HeaderValue, HeaderError> {
         rstd_try(validate(bytes));
-        return Ok(HeaderValue { Vec<u8>::from(bytes) });
+        return Ok(HeaderValue { detail::HeaderBytes::copy(bytes) });
     }
     static auto make(Vec<u8> bytes) -> Result<HeaderValue, HeaderError> {
         rstd_try(validate(bytes.as_slice()));
-        return Ok(HeaderValue { rstd::move(bytes) });
+        return Ok(HeaderValue { detail::HeaderBytes::Global(rstd::move(bytes)) });
+    }
+    static auto make_in(slice<u8> bytes, const ArcAllocator& allocator)
+        -> Result<HeaderValue, HeaderError> {
+        rstd_try(validate(bytes));
+        return Ok(HeaderValue { detail::HeaderBytes::copy_in(bytes, allocator) });
     }
     auto as_slice() const -> slice<u8> { return bytes_.as_slice(); }
     auto clone() const -> HeaderValue { return HeaderValue { bytes_.clone() }; }
-    auto operator[](usize index) const -> u8 { return u8(bytes_[index]); }
+    auto clone_in(const ArcAllocator& allocator) const -> HeaderValue {
+        return HeaderValue { detail::HeaderBytes::copy_in(as_slice(), allocator) };
+    }
+    auto operator[](usize index) const -> u8 { return u8(as_slice()[index]); }
     auto to_str() const -> Result<ref<str>, HeaderError> {
         auto text = rstd::str_::from_utf8(bytes_.as_slice());
         if (text.is_err()) return Err(HeaderError::InvalidText());
@@ -104,10 +145,19 @@ struct Header : public DefaultInClass<Header, Clone> {
     HeaderName  name;
     HeaderValue value;
     Header(HeaderName name, HeaderValue value): name(rstd::move(name)), value(rstd::move(value)) {}
-    auto        clone() const -> Header { return Header { name.clone(), value.clone() }; }
+    auto clone() const -> Header { return Header { name.clone(), value.clone() }; }
+    auto clone_in(const ArcAllocator& allocator) const -> Header {
+        return { name.clone_in(allocator), value.clone_in(allocator) };
+    }
     static auto make(ref<str> name, slice<u8> value) -> Result<Header, HeaderError> {
         auto parsed_name  = rstd_try(HeaderName::make(name));
         auto parsed_value = rstd_try(HeaderValue::make(value));
+        return Ok(Header { rstd::move(parsed_name), rstd::move(parsed_value) });
+    }
+    static auto make_in(ref<str> name, slice<u8> value, const ArcAllocator& allocator)
+        -> Result<Header, HeaderError> {
+        auto parsed_name  = rstd_try(HeaderName::make_in(name, allocator));
+        auto parsed_value = rstd_try(HeaderValue::make_in(value, allocator));
         return Ok(Header { rstd::move(parsed_name), rstd::move(parsed_value) });
     }
     static auto make(String name, Vec<u8> value) -> Result<Header, HeaderError> {
@@ -130,7 +180,7 @@ struct Header : public DefaultInClass<Header, Clone> {
         auto end = bytes.len();
         while (end > cursor.position() && ows(bytes[end - usize(1)])) --end;
         auto value        = bytes.subslice(cursor.position(), end - cursor.position());
-        auto parsed_name  = HeaderName { String::make(*text) };
+        auto parsed_name  = HeaderName { detail::HeaderBytes::copy(text->as_bytes()) };
         auto parsed_value = HeaderValue::make(value);
         if (parsed_value.is_err()) {
             auto error  = rstd::move(parsed_value).unwrap_err();
@@ -141,42 +191,45 @@ struct Header : public DefaultInClass<Header, Clone> {
     }
 };
 class Headers : public DefaultInClass<Headers, Clone> {
-    Vec<Header> fields_;
+    Vec<Header, ArcAllocator> fields_;
+
+    explicit Headers(Vec<Header, ArcAllocator> fields): fields_(rstd::move(fields)) {}
 
 public:
+    Headers() = default;
+
+    static auto make_in(ArcAllocator allocator) -> Headers {
+        return Headers(Vec<Header, ArcAllocator>::make_in(rstd::move(allocator)));
+    }
+
     void push(Header header) { fields_.push(rstd::move(header)); }
     auto add(ref<str> name, HeaderValue value) -> Result<empty, HeaderError> {
-        auto parsed = rstd_try(HeaderName::make(name));
+        auto parsed = rstd_try(HeaderName::make_in(name, fields_.allocator()));
         push(Header { rstd::move(parsed), rstd::move(value) });
         return Ok(empty {});
     }
     auto add(ref<str> name, ref<str> value) -> Result<empty, HeaderError> {
-        push(rstd_try(Header::make(name, value.as_bytes())));
+        push(rstd_try(Header::make_in(name, value.as_bytes(), fields_.allocator())));
         return Ok(empty {});
     }
     auto set(ref<str> name, HeaderValue value) -> Result<empty, HeaderError> {
-        auto parsed = rstd_try(HeaderName::make(name));
+        auto parsed = rstd_try(HeaderName::make_in(name, fields_.allocator()));
         remove(name);
         push(Header { rstd::move(parsed), rstd::move(value) });
         return Ok(empty {});
     }
     auto set(ref<str> name, ref<str> value) -> Result<empty, HeaderError> {
-        auto field = rstd_try(Header::make(name, value.as_bytes()));
+        auto field = rstd_try(Header::make_in(name, value.as_bytes(), fields_.allocator()));
         remove(name);
         push(rstd::move(field));
         return Ok(empty {});
     }
     auto remove(ref<str> name) -> usize {
-        Vec<Header> kept;
-        usize       count {};
-        for (auto& field : fields_) {
-            if (field.name.matches(name))
-                ++count;
-            else
-                kept.push(rstd::move(field));
-        }
-        fields_ = rstd::move(kept);
-        return count;
+        auto previous = len();
+        fields_.retain([name](const Header& field) {
+            return ! field.name.matches(name);
+        });
+        return previous - len();
     }
     auto contains(ref<str> name) const -> bool {
         for (const auto& field : fields_)
@@ -188,9 +241,10 @@ public:
             if (field.name.matches(name)) return Some(ref<HeaderValue>::from_ref(field.value));
         return None();
     }
-    auto clone() const -> Headers {
-        Headers result;
-        for (const auto& field : fields_) result.push(field.clone());
+    auto clone() const -> Headers { return Headers(fields_.clone()); }
+    auto clone_in(const ArcAllocator& allocator) const -> Headers {
+        Headers result(Vec<Header, ArcAllocator>::with_capacity_in(len(), allocator.clone()));
+        for (const auto& field : fields_) result.push(field.clone_in(allocator));
         return result;
     }
     auto is_empty() const -> bool { return fields_.is_empty(); }

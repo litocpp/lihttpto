@@ -207,3 +207,37 @@ TEST(Header, FailedAndFinishedDecodersCannotResume) {
     EXPECT_TRUE(fields.push("bad field\r\n"_bytes).is_err());
     EXPECT_TRUE(fields.push("X: good\r\n\r\n"_bytes).is_err());
 }
+
+TEST(Header, ScopedCollectionOwnsItsFieldsAcrossCloneAndMutation) {
+    using rstd::alloc::ArcAllocator;
+    using rstd::alloc::SharedAllocator;
+    using rstd::alloc::SharedTrackingAllocator;
+    using rstd::alloc::VirtualMemoryAllocator;
+    auto tracker = SharedTrackingAllocator<VirtualMemoryAllocator>::make(VirtualMemoryAllocator {});
+    Option<Header> escaped;
+    {
+        Headers original;
+        original.add("Cache-Control"_str, "max-age=30"_str).unwrap();
+        original.add("Set-Cookie"_str, "visible=1"_str).unwrap();
+        auto allocator   = rstd::sync::Arc<empty>::make_in(SharedAllocator::make(tracker.clone()))
+                               .allocator_owner();
+        auto owner_bytes = tracker.snapshot().live_bytes;
+        auto scoped      = original.clone_in(allocator);
+        EXPECT_EQ(tracker.snapshot().live_bytes - owner_bytes, u64(2 * sizeof(Header) + 42));
+        auto cloned = scoped.clone();
+        EXPECT_EQ(tracker.snapshot().live_bytes - owner_bytes, u64(4 * sizeof(Header) + 84));
+        EXPECT_TRUE(cloned[usize()].name.as_str().data() != scoped[usize()].name.as_str().data());
+        escaped = Some(cloned[usize()].clone());
+        scoped.remove("cache-control"_str);
+        scoped.set("Set-Cookie"_str, "visible=2"_str).unwrap();
+        allocator = ArcAllocator {};
+        EXPECT_EQ(scoped.get_unique_text("set-cookie"_str).unwrap().unwrap(), "visible=2"_str);
+        EXPECT_EQ(cloned.get_unique_text("cache-control"_str).unwrap().unwrap(), "max-age=30"_str);
+        EXPECT_EQ(cloned.get_unique_text("set-cookie"_str).unwrap().unwrap(), "visible=1"_str);
+    }
+    EXPECT_TRUE(tracker.snapshot().live_bytes > u64());
+    EXPECT_EQ(escaped->name.as_str(), "Cache-Control"_str);
+    EXPECT_EQ(escaped->value.to_str().unwrap(), "max-age=30"_str);
+    escaped = None();
+    EXPECT_EQ(tracker.snapshot().live_bytes, u64());
+}
