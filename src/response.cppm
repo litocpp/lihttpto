@@ -1,5 +1,5 @@
 module;
-#include <rstd/macro.hpp>
+#include <rstd/enum.hpp>
 export module lihttpto:response;
 export import :request_head;
 export import rstd;
@@ -27,14 +27,14 @@ enum class ResponseError
     ReservedHeader,
     InvalidBody,
     TooLarge,
-    Io,
-    Timeout,
     InvalidState,
     InvalidTrailer
 };
-struct ResponseWriteError {
-    ResponseError   kind;
-    Option<IoError> cause;
+class ResponseWriteError {
+    RSTD_ENUM(ResponseWriteError,
+              (Encode, (ResponseError cause;)),
+              (Io, (IoError cause;)),
+              (Timeout))
 };
 } // namespace lihttpto
 
@@ -181,8 +181,6 @@ struct Impl<fmt::Display, lihttpto::ResponseError> : ImplBase<lihttpto::Response
         case lihttpto::ResponseError::InvalidBody: return f.write_str("invalid HTTP body"_str);
         case lihttpto::ResponseError::TooLarge:
             return f.write_str("HTTP encoding exceeds limit"_str);
-        case lihttpto::ResponseError::Io: return f.write_str("HTTP transport failed"_str);
-        case lihttpto::ResponseError::Timeout: return f.write_str("HTTP encoding timed out"_str);
         case lihttpto::ResponseError::InvalidState:
             return f.write_str("invalid HTTP encoder state"_str);
         case lihttpto::ResponseError::InvalidTrailer:
@@ -196,4 +194,26 @@ struct Impl<fmt::Debug, lihttpto::ResponseError> : Impl<fmt::Display, lihttpto::
 template<>
 struct Impl<error::Error, lihttpto::ResponseError>
     : DefaultInImpl<error::Error, lihttpto::ResponseError> {};
+template<>
+struct Impl<fmt::Display, lihttpto::ResponseWriteError> : ImplBase<lihttpto::ResponseWriteError> {
+    auto fmt(fmt::Formatter& f) const -> bool {
+        const auto& error = this->self();
+        if (error.is_Encode()) return as<fmt::Display>(error.as_Encode().cause).fmt(f);
+        if (error.is_Io()) return f.write_str("HTTP transport failed"_str);
+        return f.write_str("HTTP write timed out"_str);
+    }
+};
+template<>
+struct Impl<fmt::Debug, lihttpto::ResponseWriteError>
+    : Impl<fmt::Display, lihttpto::ResponseWriteError> {};
+template<>
+struct Impl<error::Error, lihttpto::ResponseWriteError>
+    : DefaultInImpl<error::Error, lihttpto::ResponseWriteError> {
+    auto source() const noexcept -> Option<error::ErrorRef> {
+        const auto& error = this->self();
+        if (error.is_Encode()) return Some(dyn<error::Error>::from_ref(error.as_Encode().cause));
+        if (error.is_Io()) return Some(dyn<error::Error>::from_ref(error.as_Io().cause));
+        return None();
+    }
+};
 } // namespace rstd
