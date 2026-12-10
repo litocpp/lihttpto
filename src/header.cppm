@@ -7,6 +7,7 @@ import rstd;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 using rstd::alloc::ArcAllocator;
+using rstd::alloc::SharedAllocator;
 
 namespace lihttpto::detail
 {
@@ -190,6 +191,11 @@ struct Header : public DefaultInClass<Header, Clone> {
         return Ok(Header { rstd::move(parsed_name), rstd::move(parsed_value).unwrap() });
     }
 };
+struct HeaderField {
+    ref<str> name;
+    ref<str> value;
+};
+
 class Headers : public DefaultInClass<Headers, Clone> {
     Vec<Header, ArcAllocator> fields_;
 
@@ -200,6 +206,17 @@ public:
 
     static auto make_in(ArcAllocator allocator) -> Headers {
         return Headers(Vec<Header, ArcAllocator>::make_in(rstd::move(allocator)));
+    }
+
+    static auto make(initializer_list<HeaderField> fields, SharedAllocator allocator = {})
+        -> Result<Headers, HeaderError> {
+        ArcAllocator owner;
+        if (allocator.as_ref() != ::alloc::allocator_ref(::alloc::GLOBAL))
+            owner = rstd::sync::Arc<empty>::make_in(rstd::move(allocator)).allocator_owner();
+        Headers headers(
+            Vec<Header, ArcAllocator>::with_capacity_in(usize(fields.size()), rstd::move(owner)));
+        for (const auto& field : fields) rstd_try(headers.add(field.name, field.value));
+        return Ok(rstd::move(headers));
     }
 
     void push(Header header) { fields_.push(rstd::move(header)); }

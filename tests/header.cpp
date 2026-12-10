@@ -241,3 +241,59 @@ TEST(Header, ScopedCollectionOwnsItsFieldsAcrossCloneAndMutation) {
     escaped = None();
     EXPECT_EQ(tracker.snapshot().live_bytes, u64());
 }
+
+TEST(Header, BatchConstructionValidatesAndPreservesFieldOrder) {
+    auto headers = Headers::make({
+                                     { "Set-Cookie"_str, "first=1"_str },
+                                     { "Content-Type"_str, "text/plain"_str },
+                                     { "set-cookie"_str, "second=2"_str },
+                                 })
+                       .unwrap();
+    EXPECT_EQ(headers.len(), usize(3));
+    EXPECT_EQ(headers[usize(0)].name.as_str(), "Set-Cookie"_str);
+    EXPECT_EQ(headers[usize(1)].name.as_str(), "Content-Type"_str);
+    EXPECT_EQ(headers[usize(2)].name.as_str(), "set-cookie"_str);
+    auto cookies = headers.get_all("SET-COOKIE"_str);
+    ASSERT_EQ(cookies.len(), usize(2));
+    EXPECT_EQ(cookies[usize(0)]->to_str().unwrap(), "first=1"_str);
+    EXPECT_EQ(cookies[usize(1)]->to_str().unwrap(), "second=2"_str);
+    EXPECT_TRUE(Headers::make({}).unwrap().is_empty());
+    auto invalid_name = Headers::make({
+        { "Content-Type"_str, "text/plain"_str },
+        { "bad name"_str, "value"_str },
+    });
+    ASSERT_TRUE(invalid_name.is_err());
+    EXPECT_TRUE(invalid_name.unwrap_err().is_InvalidName());
+    auto invalid_value = Headers::make({
+        { "X-Invalid"_str, "line one\r\nline two"_str },
+    });
+    ASSERT_TRUE(invalid_value.is_err());
+    EXPECT_TRUE(invalid_value.unwrap_err().is_InvalidValue());
+}
+
+TEST(Header, BatchConstructionUsesAndReleasesScopedAllocator) {
+    using rstd::alloc::SharedAllocator;
+    using rstd::alloc::SharedTrackingAllocator;
+    using rstd::alloc::VirtualMemoryAllocator;
+    auto tracker = SharedTrackingAllocator<VirtualMemoryAllocator>::make(VirtualMemoryAllocator {});
+    {
+        auto headers = Headers::make(
+                           {
+                               { "Content-Type"_str, "text/plain"_str },
+                               { "Cache-Control"_str, "no-store"_str },
+                           },
+                           SharedAllocator::make(tracker.clone()))
+                           .unwrap();
+        EXPECT_TRUE(tracker.snapshot().live_bytes >= u64(2 * sizeof(Header) + 43));
+        EXPECT_EQ(headers.get_unique_text("cache-control"_str).unwrap().unwrap(), "no-store"_str);
+    }
+    EXPECT_EQ(tracker.snapshot().live_bytes, u64());
+    auto rejected = Headers::make(
+        {
+            { "Content-Type"_str, "text/plain"_str },
+            { "bad name"_str, "value"_str },
+        },
+        SharedAllocator::make(tracker.clone()));
+    EXPECT_TRUE(rejected.is_err());
+    EXPECT_EQ(tracker.snapshot().live_bytes, u64());
+}
