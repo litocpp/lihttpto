@@ -75,7 +75,7 @@ public:
                                                       : TunnelDisposition::Rejected;
         BodyFraming framing;
         if (disposition != TunnelDisposition::Established) {
-            auto decoded = response_body_framing(*head, Method::parse("CONNECT"_str).unwrap());
+            auto decoded = response_body_framing(*head, Method(KnownMethod::Connect));
             if (decoded.is_err()) return Err(decoded.unwrap_err());
             framing = *decoded;
         }

@@ -23,7 +23,7 @@ TEST(RequestHead, EverySplitPreservesBodyAndFraming) {
         EXPECT_EQ(body->consumed, usize());
         auto result = decoder.take();
         ASSERT_TRUE(result.is_some());
-        EXPECT_EQ(result->line.method.as_str(), "POST"_str);
+        EXPECT_TRUE(result->line.method == KnownMethod::Post);
         EXPECT_EQ(result->body.kind, BodyKind::FixedLength);
         EXPECT_EQ(result->body.length, u64(4));
         EXPECT_TRUE(result->keep_alive);

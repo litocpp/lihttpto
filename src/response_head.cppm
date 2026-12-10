@@ -27,8 +27,8 @@ auto response_body_framing(const ResponseHead& response, const Method& method)
     if (chunked && (response.version.is_none() || response.version->major() != u8(1) ||
                     response.version->minor() != u8(1)))
         return Err(DecodeError::UnsupportedTransferEncoding);
-    if (method.as_ref() == "HEAD"_str || status == u16(304)) return Ok(BodyFraming {});
-    if (method.as_ref() == "CONNECT"_str && status < u16(300))
+    if (method == KnownMethod::Head || status == u16(304)) return Ok(BodyFraming {});
+    if (method == KnownMethod::Connect && status < u16(300))
         return Err(DecodeError::UnsupportedTarget);
     if (chunked) return Ok(BodyFraming { BodyKind::Chunked });
     if (length.is_some()) return Ok(BodyFraming { BodyKind::FixedLength, *length });

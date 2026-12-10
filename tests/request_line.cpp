@@ -21,7 +21,7 @@ TEST(RequestLine, EverySplitPreservesFieldsAndRemainder) {
         EXPECT_EQ(second->consumed, rest.len());
         auto result = decoder.take();
         ASSERT_TRUE(result.is_some());
-        EXPECT_EQ(result->method.as_str(), "POST"_str);
+        EXPECT_TRUE(result->method == KnownMethod::Post);
         EXPECT_EQ(result->target.as_str(), "/api/v1/documents?q=1"_str);
         EXPECT_EQ(result->version, Version::Http11);
     }
@@ -53,6 +53,27 @@ TEST(RequestLine, StopsBeforeHeadersAndOwnsResult) {
     ASSERT_TRUE(decoder.feed("POST /two HTTP/1.1\r\n"_str.as_bytes()).is_ok());
     EXPECT_EQ(line->target.as_str(), "/one"_str);
     EXPECT_EQ(decoder.take()->target.as_str(), "/two"_str);
+}
+
+TEST(RequestLine, PreservesTypedAndCaseSensitiveMethods) {
+    auto remove = Method(KnownMethod::Delete);
+    EXPECT_TRUE(remove == "DELETE"_str);
+    EXPECT_TRUE(Method::parse("DELETE"_str).unwrap() == remove);
+    EXPECT_TRUE(Method::parse("delete"_str).unwrap() != remove);
+    EXPECT_TRUE(Method::parse("DEL ETE"_str).is_err());
+
+    RequestLineDecoder decoder;
+    ASSERT_TRUE(decoder.feed("DELETE /one HTTP/1.1\r\n"_str.as_bytes()).is_ok());
+    auto known = decoder.take().unwrap();
+    EXPECT_TRUE(known.method == KnownMethod::Delete);
+
+    decoder.reset();
+    ASSERT_TRUE(decoder.feed("pRoPfInD /two HTTP/1.1\r\n"_str.as_bytes()).is_ok());
+    auto extension = decoder.take().unwrap();
+    decoder.reset();
+    EXPECT_EQ(extension.method.as_str(), "pRoPfInD"_str);
+    EXPECT_TRUE(extension.method.clone() == extension.method);
+    EXPECT_TRUE(extension.method != Method::parse("PROPFIND"_str).unwrap());
 }
 
 TEST(RequestLine, RejectsMalformedAndKeepsFailure) {

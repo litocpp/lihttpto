@@ -13,8 +13,22 @@ using namespace rstd::prelude;
 using rstd::string::String;
 using rstd::vec::Vec;
 
+export enum class KnownMethod {
+    Get,
+    Head,
+    Post,
+    Put,
+    Patch,
+    Delete,
+    Options,
+    Connect,
+    Trace,
+    Query
+};
+
 export class Method : public DefaultInClass<Method, Clone> {
 public:
+    explicit Method(KnownMethod method) noexcept;
     Method(Method&&) noexcept                    = default;
     auto operator=(Method&&) noexcept -> Method& = default;
 
@@ -23,14 +37,21 @@ public:
 
     [[nodiscard]]
     auto as_ref() const noexcept -> ref<str>;
+    [[nodiscard]]
+    auto as_str() const noexcept -> ref<str>;
 
     [[nodiscard]]
     auto clone() const -> Method;
 
-private:
-    explicit Method(String value) noexcept;
+    auto operator==(const Method& other) const noexcept -> bool;
+    auto operator==(KnownMethod method) const noexcept -> bool;
+    auto operator==(ref<str> method) const noexcept -> bool;
 
-    String value_;
+private:
+    explicit Method(String extension) noexcept;
+
+    Option<KnownMethod> known_;
+    String              extension_;
 };
 
 export class MessageVersion {

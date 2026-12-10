@@ -98,7 +98,7 @@ public:
                      const Headers&  headers = {},
                      usize           limit = usize(65536)) -> Result<UpgradeRequest, UpgradeError> {
         if (target.len() > limit || host.len() > limit) return Err(UpgradeError::TooLarge);
-        auto parsed_target = parse_request_target(method.as_ref(), target.as_bytes());
+        auto parsed_target = parse_request_target(method, target.as_bytes());
         auto authority     = parse_authority(host.as_bytes());
         if (parsed_target.is_err() || parsed_target->form != TargetForm::Origin ||
             authority.is_err())
@@ -114,8 +114,8 @@ public:
             ! append("\r\nConnection: Upgrade\r\nUpgrade: "_str) ||
             ! append(protocol.encode().as_str()) || ! append("\r\n"_str))
             return Err(UpgradeError::TooLarge);
-        if (method.as_ref() == "POST"_str || method.as_ref() == "PUT"_str ||
-            method.as_ref() == "PATCH"_str)
+        if (method == KnownMethod::Post || method == KnownMethod::Put ||
+            method == KnownMethod::Patch)
             if (! append("Content-Length: 0\r\n"_str)) return Err(UpgradeError::TooLarge);
         for (const auto& header : headers) {
             if (! append(header.name.as_str()) || ! append(": "_str) ||

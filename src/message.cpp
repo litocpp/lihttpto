@@ -8,10 +8,29 @@ namespace lihttpto
 {
 
 using namespace rstd::prelude;
+using namespace rstd::literals;
 using rstd::string::String;
 
 namespace
 {
+
+struct KnownMethodName {
+    KnownMethod kind;
+    ref<str>    name;
+};
+
+constexpr auto known_method_names = array<KnownMethodName, 10> {
+    KnownMethodName { KnownMethod::Get, "GET"_str },
+    KnownMethodName { KnownMethod::Head, "HEAD"_str },
+    KnownMethodName { KnownMethod::Post, "POST"_str },
+    KnownMethodName { KnownMethod::Put, "PUT"_str },
+    KnownMethodName { KnownMethod::Patch, "PATCH"_str },
+    KnownMethodName { KnownMethod::Delete, "DELETE"_str },
+    KnownMethodName { KnownMethod::Options, "OPTIONS"_str },
+    KnownMethodName { KnownMethod::Connect, "CONNECT"_str },
+    KnownMethodName { KnownMethod::Trace, "TRACE"_str },
+    KnownMethodName { KnownMethod::Query, "QUERY"_str },
+};
 
 auto start_line_error(parser::ParseFailure failure) -> HttpParseError {
     return HttpParseError { HttpParseErrorKind::InvalidStartLine(), failure.offset() };
@@ -55,10 +74,15 @@ auto make_start_line(slice<u8> input, parser::http1::StartLine parsed)
 
 } // namespace
 
-Method::Method(String value) noexcept: value_(rstd::move(value)) {
+Method::Method(KnownMethod method) noexcept: known_(Some(method)) {
+}
+
+Method::Method(String extension) noexcept: extension_(rstd::move(extension)) {
 }
 
 auto Method::parse(ref<str> input) -> rstd::Result<Method, HttpParseError> {
+    for (const auto& entry : known_method_names)
+        if (entry.name == input) return Ok(Method { entry.kind });
     if (input.size() == usize()) {
         return Err(HttpParseError { HttpParseErrorKind::InvalidStartLine(), usize() });
     }
@@ -71,11 +95,32 @@ auto Method::parse(ref<str> input) -> rstd::Result<Method, HttpParseError> {
 }
 
 auto Method::as_ref() const noexcept -> ref<str> {
-    return value_.as_str();
+    return as_str();
+}
+
+auto Method::as_str() const noexcept -> ref<str> {
+    if (known_.is_none()) return extension_.as_str();
+    for (const auto& entry : known_method_names)
+        if (entry.kind == *known_) return entry.name;
+    rstd::unreachable();
 }
 
 auto Method::clone() const -> Method {
-    return Method { value_.clone() };
+    if (known_.is_some()) return Method { *known_ };
+    return Method { extension_.clone() };
+}
+
+auto Method::operator==(const Method& other) const noexcept -> bool {
+    if (known_.is_some()) return other == *known_;
+    return other.known_.is_none() && extension_ == other.extension_;
+}
+
+auto Method::operator==(KnownMethod method) const noexcept -> bool {
+    return known_.is_some() && *known_ == method;
+}
+
+auto Method::operator==(ref<str> method) const noexcept -> bool {
+    return as_str() == method;
 }
 
 auto MessageVersion::parse(ref<str> input) -> rstd::Result<MessageVersion, HttpParseError> {

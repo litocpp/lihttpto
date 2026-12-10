@@ -2,6 +2,7 @@ module;
 #include <rstd/macro.hpp>
 export module lihttpto:request_line;
 export import :request_target;
+export import :message;
 
 import rstd;
 using namespace rstd::prelude;
@@ -17,7 +18,7 @@ enum class Version
 };
 
 struct RequestLine {
-    String        method;
+    Method        method;
     String        target;
     Version       version;
     RequestTarget resource;
@@ -30,9 +31,15 @@ namespace lihttpto
 
 auto parse_request_line(slice<u8> bytes) -> Result<RequestLine, DecodeError> {
     rstd::parse::TextCursor cursor { rstd::parse::Input<u8>(bytes) };
-    auto                    method = rstd::parse::consume_while_one(cursor, token_byte);
-    if (method.is_none() || rstd::parse::consume_literal(cursor, " "_str).is_none())
+    auto                    method_token = rstd::parse::consume_while_one(cursor, [](u8 byte) {
+        return byte != u8(' ');
+    });
+    if (method_token.is_none() || rstd::parse::consume_literal(cursor, " "_str).is_none())
         return Err(DecodeError::InvalidLine);
+    auto method_text = cursor.text(*method_token);
+    if (method_text.is_err()) return Err(DecodeError::InvalidLine);
+    auto method = Method::parse(*method_text);
+    if (method.is_err()) return Err(DecodeError::InvalidLine);
     auto target = rstd::parse::consume_while_one(cursor, [](u8 byte) {
         return byte >= u8(0x21) && byte <= u8(0x7e);
     });
@@ -46,9 +53,8 @@ auto parse_request_line(slice<u8> bytes) -> Result<RequestLine, DecodeError> {
     else
         return Err(DecodeError::UnsupportedVersion);
     if (! cursor.is_eof()) return Err(DecodeError::InvalidLine);
-    auto resource =
-        rstd_try(parse_request_target(cursor.text(*method).unwrap(), cursor.view(*target)));
-    return Ok(RequestLine { String::make(cursor.text(*method).unwrap()),
+    auto resource = rstd_try(parse_request_target(*method, cursor.view(*target)));
+    return Ok(RequestLine { rstd::move(method).unwrap(),
                             String::make(cursor.text(*target).unwrap()),
                             version,
                             rstd::move(resource) });

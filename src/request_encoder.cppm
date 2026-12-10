@@ -44,14 +44,14 @@ public:
         }
         auto origin = parts.url.http_origin();
         if (origin.is_none() || parts.url.userinfo().is_some() ||
-            parts.method.as_ref() == "CONNECT"_str)
+            parts.method == KnownMethod::Connect)
             return Err(ResponseError::InvalidHeader);
         if (target_form != TargetForm::Origin && target_form != TargetForm::Absolute)
             return Err(ResponseError::InvalidHeader);
         auto target = target_form == TargetForm::Absolute
                           ? rstd::format("{}{}", origin->serialize(), parts.url.request_target())
                           : parts.url.request_target();
-        if (parse_request_target(parts.method.as_ref(), target.as_str().as_bytes()).is_err())
+        if (parse_request_target(parts.method, target.as_str().as_bytes()).is_err())
             return Err(ResponseError::InvalidHeader);
         auto        authority = origin->authority();
         Option<u64> declared;
@@ -221,7 +221,7 @@ public:
     auto http2_request() const -> Result<h2::Request, ResponseError> {
         h2::Request result;
         result.length = encoder_.length();
-        result.head   = parts_.method.as_ref() == "HEAD"_str;
+        result.head   = parts_.method == KnownMethod::Head;
         auto add      = [&](ref<str> name, ref<str> value) {
             result.fields.push(
                 { String::make(name), Bytes::copy_from_slice(value.as_bytes()), false });

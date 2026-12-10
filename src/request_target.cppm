@@ -1,5 +1,6 @@
 export module lihttpto:request_target;
 export import :syntax;
+import :message;
 
 import rstd;
 using namespace rstd::prelude;
@@ -190,10 +191,11 @@ export auto parse_authority(slice<u8> bytes, bool require_port = false)
     if (require_port && result.port.is_none()) return Err(DecodeError::InvalidHost);
     return Ok(rstd::move(result));
 }
-auto parse_request_target(ref<str> method, slice<u8> bytes) -> Result<RequestTarget, DecodeError> {
+auto parse_request_target(const Method& method, slice<u8> bytes)
+    -> Result<RequestTarget, DecodeError> {
     RequestTarget           result;
     rstd::parse::TextCursor cursor { rstd::parse::Input<u8>(bytes) };
-    if (method == "CONNECT"_str) {
+    if (method == KnownMethod::Connect) {
         auto authority = parse_authority(bytes, true);
         if (authority.is_err()) return Err(DecodeError::InvalidTarget);
         result.form      = TargetForm::Authority;
@@ -201,7 +203,7 @@ auto parse_request_target(ref<str> method, slice<u8> bytes) -> Result<RequestTar
         return Ok(rstd::move(result));
     }
     if (bytes.len() == usize(1) && bytes[usize()] == u8('*')) {
-        if (method != "OPTIONS"_str) return Err(DecodeError::InvalidTarget);
+        if (method != KnownMethod::Options) return Err(DecodeError::InvalidTarget);
         result.form = TargetForm::Asterisk;
         return Ok(rstd::move(result));
     }
