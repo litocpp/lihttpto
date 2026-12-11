@@ -47,12 +47,13 @@ auto collect_body(Source source, usize limit, rstd::alloc::SharedAllocator alloc
         if (data.is_empty()) continue;
         if (data.len() > limit - bytes.len()) co_return Err(Error::TooLarge());
         if (bytes.capacity() == usize()) {
-            auto storage = rstd::bytes::BytesMut::try_with_capacity_in(data.len(), rstd::move(allocator));
+            auto storage =
+                rstd::bytes::BytesMut::try_with_capacity_in(data.len(), rstd::move(allocator));
             if (storage.is_err()) co_return Err(Error::Allocation());
             bytes = rstd::move(storage).unwrap();
         } else if (const auto needed = bytes.len() + data.len(); needed > bytes.capacity()) {
-            const auto capacity =
-                rstd::cmp::max(needed, rstd::cmp::min(limit, bytes.capacity().saturating_mul(usize(2))));
+            const auto capacity = rstd::cmp::max(
+                needed, rstd::cmp::min(limit, bytes.capacity().saturating_mul(usize(2))));
             if (bytes.try_reserve_exact(capacity - bytes.len()).is_err())
                 co_return Err(Error::Allocation());
         }

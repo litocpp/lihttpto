@@ -1,3 +1,20 @@
+<release version="0.1.6" date="2026-12-11">
+  <description>
+    <ul>
+      <li>Use the Method type in HTTP request lines.</li>
+      <li>Preserve typed causes in ResponseWriteError.</li>
+      <li>Add Headers::make for batch construction.</li>
+      <li>Support allocator ownership in Headers.</li>
+      <li>Accept shared allocators when collecting HTTP bodies.</li>
+      <li>Accept shared allocators in the HTTP/2 FrameDecoder.</li>
+      <li>Use bounded views in HTTP parsing and encoding.</li>
+      <li>Honor min-fresh when checking cached response freshness.</li>
+      <li>Honor max-stale when evaluating stale responses.</li>
+      <li>Support heuristic cache freshness based on Last-Modified.</li>
+      <li>Filter connection-specific headers before storing a response in the cache.</li>
+    </ul>
+  </description>
+</release>
 <release version="0.1.5" date="2026-11-25">
   <description>
     <ul>

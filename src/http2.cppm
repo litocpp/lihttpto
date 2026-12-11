@@ -38,7 +38,7 @@ export struct Frame {
 };
 export class FrameDecoder {
     rstd::alloc::SharedAllocator allocator_;
-    rstd::bytes::BytesMut pending_;
+    rstd::bytes::BytesMut        pending_;
 
 public:
     explicit FrameDecoder(rstd::alloc::SharedAllocator allocator = {})
@@ -48,7 +48,8 @@ public:
         if (bytes.len() > usize(1048576) - pending_.len()) return Err(Error::TooLarge());
         if (! bytes.is_empty()) {
             if (pending_.capacity() == usize()) {
-                auto storage = rstd::bytes::BytesMut::try_with_capacity_in(bytes.len(), allocator_.clone());
+                auto storage =
+                    rstd::bytes::BytesMut::try_with_capacity_in(bytes.len(), allocator_.clone());
                 if (storage.is_err()) return Err(Error::Allocation());
                 pending_ = rstd::move(storage).unwrap();
             } else if (pending_.try_reserve(bytes.len()).is_err()) {
@@ -67,7 +68,8 @@ public:
             if (pending_.len() - at < usize(n + 9)) break;
             Bytes payload;
             if (n != 0) {
-                auto storage = rstd::bytes::BytesMut::try_with_capacity_in(usize(n), allocator_.clone());
+                auto storage =
+                    rstd::bytes::BytesMut::try_with_capacity_in(usize(n), allocator_.clone());
                 if (storage.is_err()) return Err(Error::Allocation());
                 storage->put_slice(b.subslice(at + usize(9), usize(n)));
                 payload = storage->freeze();

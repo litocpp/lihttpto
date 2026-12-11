@@ -30,7 +30,7 @@ auto h2_headers(u32 stream, ref<str> block = "88"_str, unsigned flags = 4) -> By
 TEST(Http2, FramePayloadKeepsReceiveAllocator) {
     using namespace rstd::alloc;
     auto tracker = SharedTrackingAllocator<VirtualMemoryAllocator>::make(VirtualMemoryAllocator {});
-    auto wire = h2::frame(u8(), u8(), u32(1), Bytes::copy_from_slice("payload"_bytes));
+    auto wire    = h2::frame(u8(), u8(), u32(1), Bytes::copy_from_slice("payload"_bytes));
     Bytes payload;
     {
         h2::FrameDecoder decoder(SharedAllocator::make(tracker.clone()));
@@ -44,7 +44,7 @@ TEST(Http2, FramePayloadKeepsReceiveAllocator) {
     payload = {};
     EXPECT_EQ(tracker.snapshot().live_bytes, u64());
 
-    auto denied = BudgetAllocator<>::try_make(usize()).unwrap();
+    auto             denied = BudgetAllocator<>::try_make(usize()).unwrap();
     h2::FrameDecoder decoder(SharedAllocator::make(denied.clone()));
     EXPECT_TRUE(decoder.feed(wire.clone()).unwrap_err().is_Allocation());
 }
