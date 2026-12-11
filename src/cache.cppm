@@ -117,21 +117,28 @@ struct CacheControl {
     }
 };
 struct CacheFields {
-    CacheControl   control;
-    Option<i64>    date, expires, last_modified;
-    i64            age {};
-    Option<String> etag;
-    Vec<String>    vary;
-    bool           reusable { true };
-    bool           invalid_expires {};
-    auto           clone() const -> CacheFields {
-        Vec<String> names;
-        for (const auto& name : vary) names.push(String::make(name.as_str()));
-        return { control,           date,     expires,        last_modified, age, etag.clone(),
+    CacheControl                                           control;
+    Option<i64>                                            date, expires, last_modified;
+    i64                                                    age {};
+    Option<rstd::string::SmallStr>                         etag;
+    Vec<rstd::string::SmallStr, rstd::alloc::ArcAllocator> vary;
+    bool                                                   reusable { true };
+    bool                                                   invalid_expires {};
+    auto clone() const -> CacheFields { return clone_in(vary.allocator()); }
+    auto clone_in(const rstd::alloc::ArcAllocator& allocator) const -> CacheFields {
+        auto names = decltype(vary)::with_capacity_in(vary.len(), allocator.clone());
+        for (const auto& name : vary)
+            names.push(rstd::string::SmallStr::make_in(name.as_str(), allocator.clone()));
+        Option<rstd::string::SmallStr> tag;
+        if (etag) tag = Some(rstd::string::SmallStr::make_in(etag->as_str(), allocator.clone()));
+        return { control,           date,     expires,        last_modified, age, rstd::move(tag),
                  rstd::move(names), reusable, invalid_expires };
     }
-    static auto parse(const Headers& headers) -> CacheFields {
+    static auto parse(const Headers& headers) -> CacheFields { return parse_in(headers, {}); }
+    static auto parse_in(const Headers& headers, const rstd::alloc::ArcAllocator& allocator)
+        -> CacheFields {
         CacheFields result;
+        result.vary    = decltype(vary)::make_in(allocator.clone());
         result.control = CacheControl::parse(headers);
         for (auto name : array<ref<str>, 3> { "date"_str, "expires"_str, "last-modified"_str }) {
             auto value  = header_text(headers, name);
@@ -151,7 +158,8 @@ struct CacheFields {
             result.age = i64((**age).to_primitive());
         if (auto value = header_text(headers, "etag"_str); value.is_some()) {
             auto tag = value->trim_ascii();
-            if (EntityTag::parse(tag.as_bytes()).is_ok()) result.etag = Some(String::make(tag));
+            if (EntityTag::parse(tag.as_bytes()).is_ok())
+                result.etag = Some(rstd::string::SmallStr::make_in(tag, allocator.clone()));
         }
         for (auto field : headers.get_all("vary"_str)) {
             auto tokens = field->tokens();
@@ -162,7 +170,8 @@ struct CacheFields {
             for (auto& token : *tokens) {
                 token.as_mut_str().make_ascii_lowercase();
                 if (token == "*"_str) result.reusable = false;
-                result.vary.push(rstd::move(token));
+                result.vary.push(
+                    rstd::string::SmallStr::make_in(token.as_str(), allocator.clone()));
             }
         }
         if (result.control.no_store || result.control.must_understand || result.control.invalid)
@@ -176,7 +185,14 @@ struct CachePolicy {
     static auto
     make(const lihttpto::Headers& headers, i64 requested, i64 received, Option<i64> anchor = None())
         -> CachePolicy {
-        return { lihttpto::CacheFields::parse(headers),
+        return make_in(headers, {}, requested, received, anchor);
+    }
+    static auto make_in(const lihttpto::Headers&         headers,
+                        const rstd::alloc::ArcAllocator& allocator,
+                        i64                              requested,
+                        i64                              received,
+                        Option<i64>                      anchor = None()) -> CachePolicy {
+        return { CacheFields::parse_in(headers, allocator),
                  requested,
                  received,
                  anchor.is_some() ? *anchor : received };

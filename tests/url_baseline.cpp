@@ -81,3 +81,30 @@ TEST(UrlBaseline, ExportPublicApiObservations) {
     ASSERT_TRUE(file.write_all(encoded.as_str().as_bytes()).is_ok());
     ASSERT_TRUE(file.flush().is_ok());
 }
+
+TEST(HttpUrl, ScopedStorageFollowsRelativeResolutionAndCloning) {
+    using rstd::alloc::ArcAllocator;
+    using rstd::alloc::SharedAllocator;
+    using rstd::alloc::SharedTrackingAllocator;
+    using rstd::alloc::VirtualMemoryAllocator;
+    auto tracker = SharedTrackingAllocator<VirtualMemoryAllocator>::make(VirtualMemoryAllocator {});
+    Option<Url> escaped;
+    {
+        auto allocator   = rstd::sync::Arc<empty>::make_in(SharedAllocator::make(tracker.clone()))
+                               .allocator_owner();
+        auto owner_bytes = tracker.snapshot().live_bytes;
+        auto url =
+            Url::parse_http_in("https://example.test/long-path-segment-1/long-path-segment-2"_str,
+                               allocator)
+                .unwrap();
+        EXPECT_TRUE(tracker.snapshot().live_bytes > owner_bytes);
+        auto relative = url.resolve("../other-long-path-segment"_str).unwrap();
+        EXPECT_EQ(relative.as_ref(), "https://example.test/other-long-path-segment"_str);
+        auto before_clone = tracker.snapshot().live_bytes;
+        escaped           = Some(relative.clone());
+        EXPECT_TRUE(tracker.snapshot().live_bytes > before_clone);
+    }
+    EXPECT_EQ(escaped->path(), "/other-long-path-segment"_str);
+    escaped = None();
+    EXPECT_EQ(tracker.snapshot().live_bytes, u64());
+}

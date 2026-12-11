@@ -41,6 +41,9 @@ export struct HttpOrigin {
 };
 
 export class Url : public DefaultInClass<Url, Clone> {
+    using Allocator = rstd::alloc::ArcAllocator;
+    using Text      = rstd::string::SmallString<16, Allocator>;
+
     struct Host {
         enum class Kind
         {
@@ -50,24 +53,27 @@ export class Url : public DefaultInClass<Url, Clone> {
             Opaque
         };
         Kind          kind = Kind::Domain;
-        String        text;
+        Text          text;
         u32           ipv4 {};
         array<u16, 8> ipv6 {};
-        auto          clone() const -> Host;
+        auto          clone_in(const Allocator&) const -> Host;
         auto          serialize() const -> String;
     };
     struct Record {
-        String         scheme;
-        String         username;
-        String         password;
-        Option<Host>   host;
-        Option<u16>    port;
-        Vec<String>    segments;
-        bool           opaque = false;
-        String         opaque_path;
-        Option<String> query;
-        Option<String> fragment;
-        auto           clone() const -> Record;
+        Text                 scheme;
+        Text                 username;
+        Text                 password;
+        Option<Host>         host;
+        Option<u16>          port;
+        Vec<Text, Allocator> segments;
+        bool                 opaque = false;
+        Text                 opaque_path;
+        Option<Text>         query;
+        Option<Text>         fragment;
+
+        Record() = default;
+        explicit Record(const Allocator& allocator);
+        auto clone_in(const Allocator& allocator) const -> Record;
     };
     friend class UrlParser;
     struct Component {
@@ -89,6 +95,10 @@ public:
 
     [[nodiscard]]
     static auto parse_http(ref<str> input) -> Result<Url, UrlError>;
+
+    [[nodiscard]]
+    static auto parse_http_in(ref<str> input, const rstd::alloc::ArcAllocator& allocator)
+        -> Result<Url, UrlError>;
 
     [[nodiscard]]
     auto as_ref() const noexcept -> ref<str>;
@@ -149,16 +159,17 @@ public:
 
     [[nodiscard]]
     auto clone() const -> Url;
+    auto clone_in(const rstd::alloc::ArcAllocator& allocator) const -> Url;
 
 private:
-    explicit Url(Record record);
+    explicit Url(Record record, const Allocator& allocator);
     void serialize();
 
     [[nodiscard]]
     auto component(Component value) const noexcept -> Option<ref<str>>;
 
     Record    record_;
-    String    source_;
+    Text      source_;
     Component scheme_;
     Component authority_;
     Component userinfo_;

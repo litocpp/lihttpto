@@ -46,32 +46,6 @@ enum class UrlEncode
     Userinfo
 };
 
-auto url_encode(ref<str> input, UrlEncode set) -> String {
-    auto           result = String::make();
-    constexpr auto hex    = "0123456789ABCDEF"_str;
-    for (auto byte : input.as_bytes()) {
-        auto c      = byte.to_primitive();
-        bool encode = c < 0x20 || c > 0x7e;
-        if (set != UrlEncode::C0) encode |= c == ' ' || c == '"' || c == '<' || c == '>';
-        if (set == UrlEncode::Fragment) encode |= c == '`';
-        if (set >= UrlEncode::Query) encode |= c == '#';
-        if (set == UrlEncode::SpecialQuery) encode |= c == '\'';
-        if (set >= UrlEncode::Path)
-            encode |= c == '?' || c == '^' || c == '`' || c == '{' || c == '}';
-        if (set == UrlEncode::Userinfo)
-            encode |= c == '/' || c == ':' || c == ';' || c == '=' || c == '@' || c == '[' ||
-                      c == '\\' || c == ']' || c == '|';
-        if (encode) {
-            result.push_ascii(u8('%'));
-            result.push_ascii(hex[usize(c >> 4)]);
-            result.push_ascii(hex[usize(c & 15)]);
-        } else {
-            result.push_ascii(byte);
-        }
-    }
-    return result;
-}
-
 auto url_hex(u8 byte) -> int {
     auto c = byte.to_primitive();
     if (c >= '0' && c <= '9') return c - '0';
@@ -80,17 +54,17 @@ auto url_hex(u8 byte) -> int {
     return -1;
 }
 
-auto Url::Host::clone() const -> Host {
+auto Url::Host::clone_in(const Allocator& allocator) const -> Host {
     Host result;
     result.kind = kind;
-    result.text = text.clone();
+    result.text = Text::make_in(text.as_str(), allocator.clone());
     result.ipv4 = ipv4;
     result.ipv6 = ipv6;
     return result;
 }
 
 auto Url::Host::serialize() const -> String {
-    if (kind == Kind::Domain || kind == Kind::Opaque) return text.clone();
+    if (kind == Kind::Domain || kind == Kind::Opaque) return String::make(text.as_str());
     if (kind == Kind::Ipv4) {
         auto value = ipv4.to_primitive();
         return rstd::format("{}.{}.{}.{}",
@@ -127,26 +101,63 @@ auto Url::Host::serialize() const -> String {
     return result;
 }
 
-auto Url::Record::clone() const -> Record {
-    Record result;
-    result.scheme   = scheme.clone();
-    result.username = username.clone();
-    result.password = password.clone();
-    if (host.is_some()) result.host = Some(host->clone());
+Url::Record::Record(const Allocator& allocator)
+    : scheme(Text::make_in(allocator.clone())),
+      username(Text::make_in(allocator.clone())),
+      password(Text::make_in(allocator.clone())),
+      segments(Vec<Text, Allocator>::make_in(allocator.clone())),
+      opaque_path(Text::make_in(allocator.clone())) {
+}
+
+auto Url::Record::clone_in(const Allocator& allocator) const -> Record {
+    Record result(allocator);
+    result.scheme.push_str(scheme.as_str());
+    result.username.push_str(username.as_str());
+    result.password.push_str(password.as_str());
+    if (host) result.host = Some(host->clone_in(allocator));
     result.port = port;
-    for (const auto& segment : segments) result.segments.push(segment.clone());
-    result.opaque      = opaque;
-    result.opaque_path = opaque_path.clone();
-    if (query.is_some()) result.query = Some(query->clone());
-    if (fragment.is_some()) result.fragment = Some(fragment->clone());
+    result.segments.reserve(segments.len());
+    for (const auto& segment : segments)
+        result.segments.push(Text::make_in(segment.as_str(), allocator.clone()));
+    result.opaque = opaque;
+    result.opaque_path.push_str(opaque_path.as_str());
+    if (query) result.query = Some(Text::make_in(query->as_str(), allocator.clone()));
+    if (fragment) result.fragment = Some(Text::make_in(fragment->as_str(), allocator.clone()));
     return result;
 }
 
 class UrlParser {
-    String      input_;
-    Vec<usize>  offsets_;
-    usize       end_ {};
-    Url::Record record_;
+    String         input_;
+    Vec<usize>     offsets_;
+    usize          end_ {};
+    Url::Allocator allocator_;
+    Url::Record    record_;
+
+    auto encode(ref<str> input, UrlEncode set) const -> Url::Text {
+        auto           result = Url::Text::make_in(allocator_.clone());
+        constexpr auto hex    = "0123456789ABCDEF"_str;
+        for (auto byte : input.as_bytes()) {
+            auto c      = byte.to_primitive();
+            bool encode = c < 0x20 || c > 0x7e;
+            if (set != UrlEncode::C0) encode |= c == ' ' || c == '"' || c == '<' || c == '>';
+            if (set == UrlEncode::Fragment) encode |= c == '`';
+            if (set >= UrlEncode::Query) encode |= c == '#';
+            if (set == UrlEncode::SpecialQuery) encode |= c == '\'';
+            if (set >= UrlEncode::Path)
+                encode |= c == '?' || c == '^' || c == '`' || c == '{' || c == '}';
+            if (set == UrlEncode::Userinfo)
+                encode |= c == '/' || c == ':' || c == ';' || c == '=' || c == '@' || c == '[' ||
+                          c == '\\' || c == ']' || c == '|';
+            if (encode) {
+                result.push(U'%');
+                result.push(char32_t(hex[usize(c >> 4)].to_primitive()));
+                result.push(char32_t(hex[usize(c & 15)].to_primitive()));
+            } else {
+                result.push(char32_t(c));
+            }
+        }
+        return result;
+    }
 
     auto at(usize i) const -> u8 { return input_.as_str()[i]; }
     auto size() const -> usize { return input_.size(); }
@@ -268,11 +279,11 @@ class UrlParser {
                     return Err(error(UrlErrorKind::InvalidCharacter(), offset));
             }
             result.kind = Url::Host::Kind::Opaque;
-            result.text = url_encode(text, UrlEncode::C0);
+            result.text = encode(text, UrlEncode::C0);
             return Ok(rstd::move(result));
         }
         if (text.is_empty()) return Err(error(UrlErrorKind::MissingHost(), offset));
-        Vec<u8> decoded;
+        auto decoded = Url::Text::make_in(allocator_.clone());
         for (usize i {}; i < text.size(); ++i) {
             auto c = text[i];
             if (c == u8('%') && i + usize(2) < text.size()) {
@@ -285,9 +296,9 @@ class UrlParser {
             if (c <= u8(32) || c == u8(127) || c == u8('%') || url_forbidden_host_byte(c))
                 return Err(error(UrlErrorKind::InvalidCharacter(), offset + i));
             if (c >= u8(128)) return Err(error(UrlErrorKind::UnsupportedHost(), offset + i));
-            decoded.push(rstd::move(c));
+            decoded.push(char32_t(c.to_primitive()));
         }
-        result.text = String::from_utf8(rstd::move(decoded)).unwrap();
+        result.text = rstd::move(decoded);
         result.text.as_mut_str().make_ascii_lowercase();
         auto parts = url_parts(result.text.as_str());
         for (auto part : parts) {
@@ -341,9 +352,8 @@ class UrlParser {
             auto info  = slice(begin, host_begin - usize(1));
             auto parts = info.split_once(":"_str);
             record_.username =
-                url_encode(parts.is_some() ? parts->get<0>() : info, UrlEncode::Userinfo);
-            if (parts.is_some())
-                record_.password = url_encode(parts->get<1>(), UrlEncode::Userinfo);
+                encode(parts.is_some() ? parts->get<0>() : info, UrlEncode::Userinfo);
+            if (parts.is_some()) record_.password = encode(parts->get<1>(), UrlEncode::Userinfo);
         }
         auto host_end = host_begin;
         if (host_begin < end && at(host_begin) == u8('[')) {
@@ -378,11 +388,11 @@ class UrlParser {
         if (pos < size() && at(pos) == u8('?')) {
             auto begin = ++pos;
             while (pos < size() && at(pos) != u8('#')) ++pos;
-            record_.query = Some(url_encode(
-                slice(begin, pos), special() ? UrlEncode::SpecialQuery : UrlEncode::Query));
+            record_.query = Some(
+                encode(slice(begin, pos), special() ? UrlEncode::SpecialQuery : UrlEncode::Query));
         }
         if (pos < size() && at(pos) == u8('#'))
-            record_.fragment = Some(url_encode(slice(pos + usize(1), size()), UrlEncode::Fragment));
+            record_.fragment = Some(encode(slice(pos + usize(1), size()), UrlEncode::Fragment));
     }
 
     static auto drive_letter(ref<str> text) -> bool {
@@ -405,7 +415,7 @@ class UrlParser {
     void path(usize pos, bool consume_slash = true) {
         if (pos == size() || at(pos) == u8('?') || at(pos) == u8('#')) {
             if (special() && (record_.segments.is_empty() || ! consume_slash))
-                record_.segments.push(String());
+                record_.segments.push(Url::Text::make_in(allocator_.clone()));
             tail(pos);
             return;
         }
@@ -413,7 +423,7 @@ class UrlParser {
         while (true) {
             auto begin = pos;
             while (pos < size() && ! slash(pos) && at(pos) != u8('?') && at(pos) != u8('#')) ++pos;
-            auto segment = url_encode(slice(begin, pos), UrlEncode::Path);
+            auto segment = encode(slice(begin, pos), UrlEncode::Path);
             auto lower   = segment.clone();
             lower.as_mut_str().make_ascii_lowercase();
             bool one = lower == "."_str || lower == "%2e"_str;
@@ -423,11 +433,11 @@ class UrlParser {
             if (! one && ! two) {
                 if (file() && record_.segments.is_empty() && drive_letter(segment.as_str())) {
                     segment.truncate(usize(1));
-                    segment.push_ascii(u8(':'));
+                    segment.push(U':');
                 }
                 record_.segments.push(rstd::move(segment));
             } else if (! slash(pos))
-                record_.segments.push(String());
+                record_.segments.push(Url::Text::make_in(allocator_.clone()));
             if (! slash(pos)) break;
             ++pos;
         }
@@ -435,8 +445,9 @@ class UrlParser {
     }
 
     auto file_url(usize pos, Option<ref<Url::Record>> base) -> Result<empty, UrlError> {
-        record_.scheme = String::make("file"_str);
-        record_.host   = Some(Url::Host {});
+        record_.scheme.clear();
+        record_.scheme.push_str("file"_str);
+        record_.host = Some(Url::Host {});
         if (base && (*base)->scheme != "file"_str) base = None();
         if (slash(pos)) {
             ++pos;
@@ -458,15 +469,16 @@ class UrlParser {
                 path(pos);
             } else {
                 if (base) {
-                    record_.host = Some((*base)->host->clone());
+                    record_.host = Some((*base)->host->clone_in(allocator_));
                     if (! starts_drive(pos) && ! (*base)->segments.is_empty() &&
                         drive_letter((*base)->segments[usize()].as_str()))
-                        record_.segments.push((*base)->segments[usize()].clone());
+                        record_.segments.push(Url::Text::make_in(
+                            (*base)->segments[usize()].as_str(), allocator_.clone()));
                 }
                 path(pos, false);
             }
         } else if (base) {
-            record_          = (*base)->clone();
+            record_          = (*base)->clone_in(allocator_);
             record_.fragment = None();
             if (pos == size() || at(pos) == u8('?') || at(pos) == u8('#'))
                 tail(pos);
@@ -484,7 +496,7 @@ class UrlParser {
     }
 
     auto relative(usize pos, const Url::Record& base) -> Result<empty, UrlError> {
-        record_          = base.clone();
+        record_          = base.clone_in(allocator_);
         record_.fragment = None();
         if (base.opaque) {
             if (pos == size() || at(pos) != u8('#'))
@@ -513,7 +525,8 @@ class UrlParser {
     }
 
 public:
-    explicit UrlParser(ref<str> input) {
+    explicit UrlParser(ref<str> input, const Url::Allocator& allocator = {})
+        : allocator_(allocator.clone()), record_(allocator_) {
         usize begin {}, end = input.size();
         while (begin < end && input[begin] <= u8(32)) ++begin;
         while (end > begin && input[end - usize(1)] <= u8(32)) --end;
@@ -545,9 +558,9 @@ public:
                 rstd_try(file_url(usize(), base));
             else
                 rstd_try(relative(usize(), **base));
-            return Ok(Url(rstd::move(record_)));
+            return Ok(Url(rstd::move(record_), allocator_));
         }
-        record_.scheme = String::make(slice(usize(), pos));
+        record_.scheme.push_str(slice(usize(), pos));
         record_.scheme.as_mut_str().make_ascii_lowercase();
         ++pos;
         if (file()) {
@@ -572,65 +585,66 @@ public:
             record_.opaque = true;
             auto begin     = pos;
             while (pos < size() && at(pos) != u8('?') && at(pos) != u8('#')) ++pos;
-            record_.opaque_path = url_encode(slice(begin, pos), UrlEncode::C0);
+            record_.opaque_path = encode(slice(begin, pos), UrlEncode::C0);
             if (pos < size() && record_.opaque_path.as_str().ends_with(" "_str)) {
-                record_.opaque_path.truncate(record_.opaque_path.size() - usize(1));
+                record_.opaque_path.truncate(record_.opaque_path.len() - usize(1));
                 record_.opaque_path.push_str("%20"_str);
             }
             tail(pos);
         }
-        return Ok(Url(rstd::move(record_)));
+        return Ok(Url(rstd::move(record_), allocator_));
     }
 };
 
-Url::Url(Record record): record_(rstd::move(record)) {
+Url::Url(Record record, const Allocator& allocator)
+    : record_(rstd::move(record)), source_(Text::make_in(allocator.clone())) {
     serialize();
 }
 
 void Url::serialize() {
     auto append = [&](Component& part, ref<str> value) {
-        part = { .offset = source_.size(), .size = value.size(), .present = true };
+        part = { .offset = source_.len(), .size = value.size(), .present = true };
         source_.push_str(value);
     };
     append(scheme_, record_.scheme.as_str());
-    source_.push_ascii(u8(':'));
+    source_.push(U':');
     if (record_.host.is_some()) {
         source_.push_str("//"_str);
-        authority_ = { .offset = source_.size(), .present = true };
+        authority_ = { .offset = source_.len(), .present = true };
         if (! record_.username.is_empty() || ! record_.password.is_empty()) {
             auto info = record_.username.clone();
             if (! record_.password.is_empty()) {
-                info.push_ascii(u8(':'));
+                info.push(U':');
                 info.push_str(record_.password.as_str());
             }
             append(userinfo_, info.as_str());
-            source_.push_ascii(u8('@'));
+            source_.push(U'@');
         }
         append(host_, record_.host->serialize().as_str());
         if (record_.port.is_some()) {
-            source_.push_ascii(u8(':'));
+            source_.push(U':');
             append(port_, rstd::format("{}", *record_.port).as_str());
         }
-        authority_.size = source_.size() - authority_.offset;
+        authority_.size = source_.len() - authority_.offset;
     } else if (! record_.opaque && record_.segments.len() > usize(1) &&
                record_.segments[usize()].is_empty()) {
         source_.push_str("/."_str);
     }
-    path_ = { .offset = source_.size(), .present = true };
+    path_ = { .offset = source_.len(), .present = true };
     if (record_.opaque)
         source_.push_str(record_.opaque_path.as_str());
     else
         for (const auto& segment : record_.segments) {
-            source_.push_ascii(u8('/'));
+            source_.push(U'/');
             source_.push_str(segment.as_str());
         }
-    path_.size = source_.size() - path_.offset;
+    path_.size = source_.len() - path_.offset;
     if (record_.query.is_some()) {
-        source_.push_ascii(u8('?'));
+        source_.push(U'?');
         append(query_, record_.query->as_str());
     }
     if (record_.fragment.is_some()) {
-        source_.push_ascii(u8('#'));
+        source_.push(U'#');
         append(fragment_, record_.fragment->as_str());
     }
 }
@@ -639,7 +653,8 @@ auto Url::parse(ref<str> input) -> Result<Url, UrlError> {
     return UrlParser(input).parse(None());
 }
 auto Url::parse(ref<str> input, const Url& base) -> Result<Url, UrlError> {
-    return UrlParser(input).parse(Some(ref<Url::Record>::from_ref(base.record_)));
+    return UrlParser(input, base.source_.allocator())
+        .parse(Some(ref<Url::Record>::from_ref(base.record_)));
 }
 auto Url::resolve(ref<str> input) const -> Result<Url, UrlError> {
     return parse(input, *this);
@@ -714,7 +729,11 @@ auto Url::to_file_path() const -> Result<rstd::path::PathBuf, UrlError> {
 #endif
 }
 auto Url::parse_http(ref<str> input) -> Result<Url, UrlError> {
-    auto url = rstd_try(parse(input));
+    return parse_http_in(input, {});
+}
+
+auto Url::parse_http_in(ref<str> input, const Allocator& allocator) -> Result<Url, UrlError> {
+    auto url = rstd_try(UrlParser(input, allocator).parse(None()));
     if (url.record_.scheme != "http"_str && url.record_.scheme != "https"_str)
         return Err(UrlError(UrlErrorKind::UnsupportedScheme(), usize()));
     return Ok(rstd::move(url));
@@ -769,8 +788,11 @@ auto Url::request_target() const -> String {
     return target;
 }
 auto Url::clone() const -> Url {
+    return clone_in(source_.allocator());
+}
+auto Url::clone_in(const Allocator& allocator) const -> Url {
     if (record_.scheme.is_empty()) return Url();
-    return Url(record_.clone());
+    return Url(record_.clone_in(allocator), allocator);
 }
 auto HttpOrigin::authority() const -> String {
     if (url_default_port(scheme.as_str()) == Some(port)) return host.clone();
@@ -789,8 +811,8 @@ auto Url::host_name() const noexcept -> Option<ref<str>> {
 auto Url::http_origin() const -> Option<HttpOrigin> {
     if (record_.host.is_none() || (record_.scheme != "http"_str && record_.scheme != "https"_str))
         return None();
-    return Some(
-        HttpOrigin { record_.scheme.clone(), record_.host->serialize(), *effective_port() });
+    return Some(HttpOrigin {
+        String::make(record_.scheme.as_str()), record_.host->serialize(), *effective_port() });
 }
 auto Url::same_http_origin(const Url& other) const -> bool {
     auto left = http_origin(), right = other.http_origin();
@@ -829,8 +851,8 @@ auto UrlOrigin::clone() const -> UrlOrigin {
 }
 auto Url::origin() const -> Result<UrlOrigin, UrlError> {
     if (record_.host.is_some() && url_default_port(record_.scheme.as_str()).is_some())
-        return Ok(UrlOrigin(
-            UrlOrigin::Tuple { record_.scheme.clone(), record_.host->serialize(), record_.port }));
+        return Ok(UrlOrigin(UrlOrigin::Tuple {
+            String::make(record_.scheme.as_str()), record_.host->serialize(), record_.port }));
     if (record_.scheme == "blob"_str) {
         auto embedded = Url::parse(path());
         if (embedded.is_err() && embedded.unwrap_err().kind().is_UnsupportedHost())
