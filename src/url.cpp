@@ -15,7 +15,7 @@ auto url_parts(ref<str> input) -> Vec<ref<str>> {
     while (true) {
         auto parts = input.split_once("."_str);
         if (parts.is_none()) {
-            result.push(rstd::move(input));
+            result.push(ref<str>(input));
             return result;
         }
         result.push(ref<str>(parts->get<0>()));
