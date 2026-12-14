@@ -1,3 +1,10 @@
+<release version="0.1.7" date="2026-12-15">
+  <description>
+    <ul>
+      <li>Copy the final input view in url_parts when splitting a URL host into labels.</li>
+    </ul>
+  </description>
+</release>
 <release version="0.1.6" date="2026-12-11">
   <description>
     <ul>
