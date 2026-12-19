@@ -2,6 +2,7 @@ module;
 #include <rstd/macro.hpp>
 module lihttpto;
 import :url;
+import :request_target;
 
 namespace lihttpto
 {
@@ -780,10 +781,26 @@ auto Url::fragment() const noexcept -> Option<ref<str>> {
     return component(fragment_);
 }
 auto Url::request_target() const -> String {
-    auto target = String::make(path().is_empty() && record_.host.is_some() ? "/"_str : path());
+    String target;
+    // The URL serializer allows characters outside the HTTP request-target grammar.
+    auto append = [&](ref<str> component, bool query) {
+        constexpr auto hex = "0123456789ABCDEF"_str;
+        for (auto byte : component.as_bytes()) {
+            if (byte == u8('%') || byte == u8('/') || (query && byte == u8('?')) ||
+                path_byte(byte)) {
+                target.push_ascii(byte);
+            } else {
+                auto c = byte.to_primitive();
+                target.push_ascii(u8('%'));
+                target.push_ascii(hex[usize(c >> 4)]);
+                target.push_ascii(hex[usize(c & 15)]);
+            }
+        }
+    };
+    append(path().is_empty() && record_.host.is_some() ? "/"_str : path(), false);
     if (record_.query.is_some()) {
         target.push_ascii(u8('?'));
-        target.push_str(record_.query->as_str());
+        append(record_.query->as_str(), true);
     }
     return target;
 }
