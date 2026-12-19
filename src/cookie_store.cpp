@@ -17,7 +17,8 @@ auto same_cookie(const StoredCookie& a, const StoredCookie& b) -> bool {
            a.cookie.is_quoted() == b.cookie.is_quoted() && a.domain == b.domain &&
            a.path == b.path && a.expires == b.expires && a.host_only == b.host_only &&
            a.secure == b.secure && a.http_only == b.http_only && a.raw_cookie == b.raw_cookie &&
-           a.path_explicit == b.path_explicit && a.expiry_nanoseconds == b.expiry_nanoseconds;
+           a.path_explicit == b.path_explicit && a.expiry_nanoseconds == b.expiry_nanoseconds &&
+           a.same_site == b.same_site;
 }
 auto same_cookies(slice<StoredCookie> a, slice<StoredCookie> b) -> bool {
     if (a.len() != b.len()) return false;
@@ -141,18 +142,26 @@ auto CookieStorage::insert(StoredCookie cookie, i64 now) -> bool {
     entries_.push(rstd::move(cookie));
     return true;
 }
-auto CookieStorage::store(const SetCookie& input, const Url& origin, i64 now) -> bool {
+auto parse_cookie_same_site(Option<ref<str>> value) -> CookieSameSite {
+    if (value.is_none()) return CookieSameSite::Default;
+    auto lower = String::make(*value);
+    lower.as_mut_str().make_ascii_lowercase();
+    if (lower.as_str() == "strict"_str) return CookieSameSite::Strict;
+    if (lower.as_str() == "lax"_str) return CookieSameSite::Lax;
+    if (lower.as_str() == "none"_str) return CookieSameSite::Unrestricted;
+    return CookieSameSite::Default;
+}
+auto CookieStorage::store(const SetCookie& input, const Url& origin, i64 now, CookieContext context)
+    -> bool {
     auto http = origin.http_origin();
-    if (http.is_none() || input.encode().len() > options_.max_cookie_bytes) return false;
-    StoredCookie   cookie { input.cookie().clone(),
-                            http->host.clone(),
-                            default_cookie_path(origin),
-                            {},
-                            true,
-                            input.secure(),
-                            input.http_only(),
-                            input.encode(),
-                            false };
+    if (http.is_none() || (context.access == CookieAccess::Script && input.http_only()))
+        return false;
+    auto encoded = input.encode();
+    if (encoded.len() > options_.max_cookie_bytes) return false;
+    StoredCookie cookie {
+        input.cookie().clone(), http->host.clone(), default_cookie_path(origin), {},   true,
+        input.secure(),         input.http_only(),  rstd::move(encoded),         false
+    };
     Option<i64>    age;
     Option<String> domain_attribute;
     bool           invalid_domain {};
@@ -162,6 +171,10 @@ auto CookieStorage::store(const SetCookie& input, const Url& origin, i64 now) ->
         if (next.is_none()) break;
         const auto& attribute = **next;
         auto        value     = attribute.value();
+        if (attribute.name_equals("samesite"_str)) {
+            cookie.same_site = parse_cookie_same_site(value);
+            continue;
+        }
         if (value.is_none()) continue;
         if (attribute.name_equals("domain"_str)) {
             if (value->is_empty()) continue;
@@ -192,9 +205,35 @@ auto CookieStorage::store(const SetCookie& input, const Url& origin, i64 now) ->
         cookie.domain    = rstd::move(domain);
         cookie.host_only = ! accepted;
     }
-    if (cookie.secure && http->scheme.as_str() != "https"_str &&
-        ! options_.allow_secure_from_insecure)
+    const bool insecure = http->scheme.as_str() != "https"_str;
+    if (cookie.secure && insecure && ! options_.allow_secure_from_insecure) return false;
+    if (cookie.same_site == CookieSameSite::Unrestricted) {
+        if (! cookie.secure) return false;
+    } else if (context.site == CookieSite::CrossSite) {
         return false;
+    }
+    if (cookie.cookie.name().starts_with("__"_str)) {
+        auto name = String::make(cookie.cookie.name());
+        name.as_mut_str().make_ascii_lowercase();
+        if (name.as_str().starts_with("__secure-"_str) && ! cookie.secure) return false;
+        if (name.as_str().starts_with("__host-"_str) &&
+            (! cookie.secure || ! cookie.host_only || ! cookie.path_explicit ||
+             cookie.path.as_str() != "/"_str))
+            return false;
+    }
+    if (context.access == CookieAccess::Script || (insecure && ! cookie.secure)) {
+        for (const auto& old : entries_) {
+            if (old.cookie.name() != cookie.cookie.name() || cookie_expired(old, now)) continue;
+            if (context.access == CookieAccess::Script && old.http_only &&
+                old.domain == cookie.domain && old.path == cookie.path)
+                return false;
+            if (insecure && ! cookie.secure && old.secure &&
+                (domain_matches(old.domain.as_str(), cookie.domain.as_str()) ||
+                 domain_matches(cookie.domain.as_str(), old.domain.as_str())) &&
+                path_matches(cookie.path.as_str(), old.path.as_str()))
+                return false;
+        }
+    }
     if (age.is_some()) {
         cookie.expires = Some(i64(*age <= i64()           ? i64::MIN
                                   : now > i64::MAX - *age ? i64::MAX
@@ -205,7 +244,7 @@ auto CookieStorage::store(const SetCookie& input, const Url& origin, i64 now) ->
     if (insert(rstd::move(cookie), now)) content_changed();
     return true;
 }
-auto CookieStorage::select(const Url& target, i64 now) -> CookieHeader {
+auto CookieStorage::select(const Url& target, i64 now, CookieContext context) -> CookieHeader {
     CookieHeader result;
     auto         origin = target.http_origin();
     if (origin.is_none()) return result;
@@ -213,6 +252,12 @@ auto CookieStorage::select(const Url& target, i64 now) -> CookieHeader {
     for (usize i {}; i < entries_.len(); ++i) {
         auto& cookie = entries_[i];
         if (cookie_expired(cookie, now)) continue;
+        if (context.access == CookieAccess::Script && cookie.http_only) continue;
+        if (context.site != CookieSite::SameSite &&
+            cookie.same_site != CookieSameSite::Unrestricted &&
+            (context.site != CookieSite::CrossSiteSafeNavigation ||
+             cookie.same_site == CookieSameSite::Strict))
+            continue;
         if ((cookie.secure && origin->scheme.as_str() != "https"_str) ||
             (cookie.host_only ? cookie.domain != origin->host
                               : ! domain_matches(origin->host.as_str(),

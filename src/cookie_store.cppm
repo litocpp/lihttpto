@@ -35,19 +35,44 @@ struct CookieOptions {
                  max_age_expiry };
     }
 };
+enum class CookieSameSite
+{
+    Default,
+    Strict,
+    Lax,
+    Unrestricted
+};
+enum class CookieAccess
+{
+    Http,
+    Script
+};
+enum class CookieSite
+{
+    SameSite,
+    CrossSite,
+    CrossSiteSafeNavigation,
+    CrossSiteUnsafeNavigation
+};
+struct CookieContext {
+    CookieAccess access { CookieAccess::Http };
+    CookieSite   site { CookieSite::SameSite };
+};
 struct StoredCookie {
-    Cookie      cookie;
-    String      domain, path;
-    Option<i64> expires;
-    bool        host_only { true }, secure {}, http_only {};
-    String      raw_cookie;
-    bool        path_explicit {};
-    unsigned    expiry_nanoseconds {};
-    auto        clone() const -> StoredCookie {
-        return { cookie.clone(),    domain.clone(),     path.clone(),
-                 expires,           host_only,          secure,
-                 http_only,         raw_cookie.clone(), path_explicit,
-                 expiry_nanoseconds };
+    Cookie         cookie;
+    String         domain, path;
+    Option<i64>    expires;
+    bool           host_only { true }, secure {}, http_only {};
+    String         raw_cookie;
+    bool           path_explicit {};
+    unsigned       expiry_nanoseconds {};
+    CookieSameSite same_site { CookieSameSite::Default };
+    auto           clone() const -> StoredCookie {
+        return {
+            cookie.clone(), domain.clone(), path.clone(),       expires,       host_only,
+            secure,         http_only,      raw_cookie.clone(), path_explicit, expiry_nanoseconds,
+            same_site
+        };
     }
 };
 class CookieFileError {
@@ -69,8 +94,9 @@ class CookieStorage {
 
 public:
     explicit CookieStorage(CookieOptions options = {}): options_(rstd::move(options)) {}
-    auto store(const SetCookie& cookie, const Url& origin, i64 now) -> bool;
-    auto select(const Url& target, i64 now) -> CookieHeader;
+    auto store(const SetCookie& cookie, const Url& origin, i64 now, CookieContext context = {})
+        -> bool;
+    auto select(const Url& target, i64 now, CookieContext context = {}) -> CookieHeader;
     auto snapshot(i64 now) -> Vec<StoredCookie>;
     auto snapshot_all() const -> Vec<StoredCookie>;
     // The view is invalidated by mutation or destruction of this storage.

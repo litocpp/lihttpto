@@ -361,3 +361,35 @@ TEST(ResponseFields, ContentLengthRejectsDuplicateAndInvalidValues) {
     fields.add("Content-Length"_str, "+1"_str).unwrap();
     EXPECT_TRUE(content_length(fields).is_err());
 }
+TEST(CookieStorage, ScriptAndCrossSiteAccess) {
+    CookieStorage store(rules());
+    auto          secure   = Url::parse_http("https://api.example.com/account/page"_str).unwrap();
+    auto          insecure = Url::parse_http("http://api.example.com/account/page"_str).unwrap();
+    const auto    now      = i64(100);
+    CookieContext script { CookieAccess::Script };
+    CookieContext cross { CookieAccess::Http, CookieSite::CrossSite };
+    CookieContext safe { CookieAccess::Http, CookieSite::CrossSiteSafeNavigation };
+    CookieContext unsafe { CookieAccess::Http, CookieSite::CrossSiteUnsafeNavigation };
+    auto          accept = [&](ref<str> value, CookieContext context = {}) {
+        return store.store(SetCookie::parse(value).unwrap(), secure, now, context);
+    };
+    EXPECT_TRUE(accept("id=host; HttpOnly; Secure; SameSite=Strict"_str));
+    EXPECT_TRUE(store.select(secure, now, script).is_empty());
+    EXPECT_FALSE(accept("id=script"_str, script));
+    EXPECT_FALSE(accept("id=; Max-Age=0"_str, script));
+    EXPECT_FALSE(accept("forged=1; HttpOnly"_str, script));
+    EXPECT_FALSE(
+        store.store(SetCookie::parse("id=shadow; Path=/account/page"_str).unwrap(), insecure, now));
+    EXPECT_FALSE(accept("__SecUre-value=1"_str));
+    EXPECT_FALSE(accept("__Host-value=1; Secure"_str));
+    EXPECT_FALSE(accept("third=1; SameSite=None"_str, cross));
+    EXPECT_FALSE(accept("third=1; SameSite=Lax"_str, cross));
+    EXPECT_TRUE(accept("third=1; SameSite=nONE; Secure"_str, cross));
+    EXPECT_TRUE(accept("normal=1"_str, script));
+    EXPECT_TRUE(accept("lax=1; SameSite=Lax"_str, unsafe));
+    EXPECT_EQ(store.select(secure, now).encode().as_str(), "id=host; third=1; normal=1; lax=1"_str);
+    EXPECT_EQ(store.select(secure, now, script).encode().as_str(), "third=1; normal=1; lax=1"_str);
+    EXPECT_EQ(store.select(secure, now, cross).encode().as_str(), "third=1"_str);
+    EXPECT_EQ(store.select(secure, now, unsafe).encode().as_str(), "third=1"_str);
+    EXPECT_EQ(store.select(secure, now, safe).encode().as_str(), "third=1; normal=1; lax=1"_str);
+}

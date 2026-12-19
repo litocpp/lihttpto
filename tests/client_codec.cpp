@@ -146,6 +146,24 @@ TEST(ResponseHeadDecoder, EverySplitPreservesFinalHeadAndRemainder) {
         EXPECT_EQ((*last.head.headers.get("x-bin"_str))->as_slice()[usize()], u8(255));
     }
 }
+TEST(ResponseHeadDecoder, NoContentWithZeroLength) {
+    auto read = [](slice<u8> wire) {
+        ResponseHeadDecoder decoder(Method::parse("OPTIONS"_str).unwrap(),
+                                    usize(65536),
+                                    usize(16),
+                                    NoContentLength::AllowZero);
+        return decoder.feed(wire);
+    };
+    auto result = read("HTTP/1.1 204 No Content\r\nContent-Length: 0\r\n\r\n"_bytes);
+    ASSERT_TRUE(result.is_ok() && result->is_some());
+    EXPECT_EQ((**result).framing.kind, BodyKind::None);
+    EXPECT_TRUE(read("HTTP/1.1 204 No Content\r\nContent-Length: 1\r\n\r\n"_bytes).is_err());
+    EXPECT_TRUE(
+        read(
+            "HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nTransfer-Encoding: chunked\r\n\r\n"_bytes)
+            .is_err());
+    EXPECT_TRUE(read("HTTP/1.1 103 Early Hints\r\nContent-Length: 0\r\n\r\n"_bytes).is_err());
+}
 TEST(ResponseHeadDecoder, InformationalBudgetAndStrictFraming) {
     ResponseHeadDecoder decoder(Method::parse("GET"_str).unwrap(), usize(65536), usize(1));
     auto info = decoder.feed("HTTP/1.1 103 Early Hints\r\n\r\n"_bytes).unwrap().unwrap();

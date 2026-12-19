@@ -5,7 +5,15 @@ using namespace rstd::prelude;
 using namespace rstd::literals;
 export namespace lihttpto
 {
-auto response_body_framing(const ResponseHead& response, const Method& method)
+enum class NoContentLength
+{
+    Reject,
+    AllowZero
+};
+
+auto response_body_framing(const ResponseHead& response,
+                           const Method&       method,
+                           NoContentLength     policy = NoContentLength::Reject)
     -> Result<BodyFraming, DecodeError> {
     auto parsed_length = content_length(response.headers);
     if (parsed_length.is_err()) return Err(parsed_length.unwrap_err());
@@ -20,6 +28,8 @@ auto response_body_framing(const ResponseHead& response, const Method& method)
         }
     }
     if (chunked && length.is_some()) return Err(DecodeError::AmbiguousFraming);
+    if (status == u16(204) && policy == NoContentLength::AllowZero && length == Some(u64()))
+        return Ok(BodyFraming {});
     if (status < u16(200) || status == u16(204)) {
         if (length.is_some() || chunked) return Err(DecodeError::AmbiguousFraming);
         return Ok(BodyFraming {});
@@ -48,17 +58,20 @@ class ResponseHeadDecoder {
     usize           used_ {};
     usize           informational_ {};
     usize           max_informational_;
+    NoContentLength no_content_length_;
     Http1HeadParser parser_;
     bool            finished_ {};
     bool            failed_ {};
 
 public:
-    explicit ResponseHeadDecoder(Method method,
-                                 usize  limit         = usize(65536),
-                                 usize  informational = usize(16))
+    explicit ResponseHeadDecoder(Method          method,
+                                 usize           limit             = usize(65536),
+                                 usize           informational     = usize(16),
+                                 NoContentLength no_content_length = NoContentLength::Reject)
         : method_(rstd::move(method)),
           limit_(limit),
           max_informational_(informational),
+          no_content_length_(no_content_length),
           parser_(true, limit) {}
     auto metadata_bytes() const -> usize { return used_; }
     auto feed(slice<u8> bytes) -> Result<Option<DecodedResponseHead>, DecodeError> {
@@ -80,7 +93,7 @@ public:
         if (head.version.is_none() || head.version->major() != u8(1) ||
             head.version->minor() > u8(1))
             return Err(DecodeError::UnsupportedVersion);
-        auto framing = response_body_framing(head, method_);
+        auto framing = response_body_framing(head, method_, no_content_length_);
         if (framing.is_err()) {
             failed_ = true;
             return Err(framing.unwrap_err());
