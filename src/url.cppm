@@ -127,6 +127,7 @@ public:
 
     [[nodiscard]]
     auto effective_port() const -> Option<u16>;
+    void upgrade_to_https();
     auto numeric_address() const -> Option<rstd::net::SocketAddr>;
 
     [[nodiscard]]

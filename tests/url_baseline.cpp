@@ -108,3 +108,16 @@ TEST(HttpUrl, ScopedStorageFollowsRelativeResolutionAndCloning) {
     escaped = None();
     EXPECT_EQ(tracker.snapshot().live_bytes, u64());
 }
+
+TEST(Url, UpgradeToHttps) {
+    auto url = Url::parse("http://example.org:80/a%2Fb?q#f"_str).unwrap();
+    url.upgrade_to_https();
+    EXPECT_EQ(url.as_ref(), "https://example.org/a%2Fb?q#f"_str);
+    EXPECT_EQ(url.effective_port().unwrap(), u16(443));
+    auto custom = Url::parse("http://example.org:8080/x"_str).unwrap();
+    custom.upgrade_to_https();
+    EXPECT_EQ(custom.as_ref(), "https://example.org:8080/x"_str);
+    auto secure = Url::parse("http://example.org:443/"_str).unwrap();
+    secure.upgrade_to_https();
+    EXPECT_EQ(secure.as_ref(), "https://example.org/"_str);
+}

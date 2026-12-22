@@ -885,6 +885,13 @@ auto Url::origin() const -> Result<UrlOrigin, UrlError> {
 
 namespace lihttpto
 {
+void Url::upgrade_to_https() {
+    if (scheme() != Some("http"_str)) return;
+    record_.scheme.push(U's');
+    if (record_.port == url_default_port(record_.scheme.as_str())) record_.port = None();
+    *this = Url(rstd::move(record_), source_.allocator());
+}
+
 auto Url::numeric_address() const -> Option<rstd::net::SocketAddr> {
     using namespace rstd::net;
     auto port = effective_port();
