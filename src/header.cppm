@@ -46,7 +46,7 @@ public:
         return rstd::move(*this);
     }
 };
-class HeaderName : public DefaultInClass<HeaderName, Clone> {
+class HeaderName : public Clone::Members<HeaderName> {
     friend struct Header;
     detail::HeaderBytes text_;
     explicit HeaderName(detail::HeaderBytes text): text_(rstd::move(text)) {}
@@ -81,7 +81,7 @@ public:
     }
     auto matches(ref<str> name) const -> bool { return ascii_equal(text_.as_slice(), name); }
 };
-class HeaderValue : public DefaultInClass<HeaderValue, Clone> {
+class HeaderValue : public Clone::Members<HeaderValue> {
     detail::HeaderBytes bytes_;
     explicit HeaderValue(detail::HeaderBytes bytes): bytes_(rstd::move(bytes)) {}
 
@@ -142,7 +142,7 @@ public:
         return Ok(rstd::move(result));
     }
 };
-struct Header : public DefaultInClass<Header, Clone> {
+struct Header : public Clone::Members<Header> {
     HeaderName  name;
     HeaderValue value;
     Header(HeaderName name, HeaderValue value): name(rstd::move(name)), value(rstd::move(value)) {}
@@ -196,7 +196,7 @@ struct HeaderField {
     ref<str> value;
 };
 
-class Headers : public DefaultInClass<Headers, Clone> {
+class Headers : public Clone::Members<Headers> {
     Vec<Header, ArcAllocator> fields_;
 
     explicit Headers(Vec<Header, ArcAllocator> fields): fields_(rstd::move(fields)) {}
@@ -344,6 +344,5 @@ struct Impl<fmt::Debug, lihttpto::HeaderError> : ImplBase<lihttpto::HeaderError>
     }
 };
 export template<>
-struct Impl<error::Error, lihttpto::HeaderError>
-    : DefaultInImpl<error::Error, lihttpto::HeaderError> {};
+struct Impl<error::Error, lihttpto::HeaderError> {};
 } // namespace rstd

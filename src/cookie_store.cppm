@@ -127,6 +127,5 @@ template<>
 struct Impl<fmt::Debug, lihttpto::CookieFileError> : Impl<fmt::Display, lihttpto::CookieFileError> {
 };
 template<>
-struct Impl<error::Error, lihttpto::CookieFileError>
-    : DefaultInImpl<error::Error, lihttpto::CookieFileError> {};
+struct Impl<error::Error, lihttpto::CookieFileError> {};
 } // namespace rstd

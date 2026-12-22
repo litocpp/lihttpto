@@ -9,7 +9,7 @@ using namespace rstd::prelude;
 using rstd::string::String;
 using rstd::sync::Arc;
 
-export class UrlOrigin : public DefaultInClass<UrlOrigin, Clone> {
+export class UrlOrigin : public Clone::Members<UrlOrigin> {
 public:
     struct Tuple {
         String      scheme;
@@ -40,7 +40,7 @@ export struct HttpOrigin {
     auto   serialize() const -> String;
 };
 
-export class Url : public DefaultInClass<Url, Clone> {
+export class Url : public Clone::Members<Url> {
     using Allocator = rstd::alloc::ArcAllocator;
     using Text      = rstd::string::SmallString<16, Allocator>;
 

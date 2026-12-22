@@ -192,8 +192,7 @@ struct Impl<fmt::Display, lihttpto::ResponseError> : ImplBase<lihttpto::Response
 template<>
 struct Impl<fmt::Debug, lihttpto::ResponseError> : Impl<fmt::Display, lihttpto::ResponseError> {};
 template<>
-struct Impl<error::Error, lihttpto::ResponseError>
-    : DefaultInImpl<error::Error, lihttpto::ResponseError> {};
+struct Impl<error::Error, lihttpto::ResponseError> {};
 template<>
 struct Impl<fmt::Display, lihttpto::ResponseWriteError> : ImplBase<lihttpto::ResponseWriteError> {
     auto fmt(fmt::Formatter& f) const -> bool {
@@ -207,8 +206,7 @@ template<>
 struct Impl<fmt::Debug, lihttpto::ResponseWriteError>
     : Impl<fmt::Display, lihttpto::ResponseWriteError> {};
 template<>
-struct Impl<error::Error, lihttpto::ResponseWriteError>
-    : DefaultInImpl<error::Error, lihttpto::ResponseWriteError> {
+struct Impl<error::Error, lihttpto::ResponseWriteError> : ImplBase<lihttpto::ResponseWriteError> {
     auto source() const noexcept -> Option<error::ErrorRef> {
         const auto& error = this->self();
         if (error.is_Encode()) return Some(dyn<error::Error>::from_ref(error.as_Encode().cause));

@@ -53,8 +53,7 @@ struct Impl<fmt::Display, lihttpto::h2::Error> : ImplBase<lihttpto::h2::Error> {
 template<>
 struct Impl<fmt::Debug, lihttpto::h2::Error> : Impl<fmt::Display, lihttpto::h2::Error> {};
 template<>
-struct Impl<error::Error, lihttpto::h2::Error> : DefaultInImpl<error::Error, lihttpto::h2::Error> {
-};
+struct Impl<error::Error, lihttpto::h2::Error> {};
 } // namespace rstd
 namespace lihttpto::h2
 {

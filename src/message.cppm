@@ -26,7 +26,7 @@ export enum class KnownMethod {
     Query
 };
 
-export class Method : public DefaultInClass<Method, Clone> {
+export class Method : public Clone::Members<Method> {
 public:
     explicit Method(KnownMethod method) noexcept;
     Method(Method&&) noexcept                    = default;
@@ -95,7 +95,7 @@ private:
     u16 value_;
 };
 
-export class MessageRequestLine : public DefaultInClass<MessageRequestLine, Clone> {
+export class MessageRequestLine : public Clone::Members<MessageRequestLine> {
 public:
     MessageRequestLine(Method method, String target, MessageVersion version) noexcept;
 
@@ -117,7 +117,7 @@ private:
     MessageVersion version_;
 };
 
-export class StatusLine : public DefaultInClass<StatusLine, Clone> {
+export class StatusLine : public Clone::Members<StatusLine> {
 public:
     StatusLine(Option<MessageVersion> version,
                StatusCode             status,
@@ -141,7 +141,7 @@ private:
     Option<HeaderValue>    reason_;
 };
 
-export class StartLine : public DefaultInClass<StartLine, Clone> {
+export class StartLine : public Clone::Members<StartLine> {
     RSTD_ENUM(StartLine, (Request, (MessageRequestLine value;)), (Response, (StatusLine value;)))
 
     [[nodiscard]]
@@ -158,7 +158,7 @@ export struct ResponseHead {
     }
 };
 
-export class MessageHead : public DefaultInClass<MessageHead, Clone> {
+export class MessageHead : public Clone::Members<MessageHead> {
 public:
     MessageHead(StartLine start, Headers headers) noexcept;
 

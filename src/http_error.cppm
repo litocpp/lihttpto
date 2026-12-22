@@ -237,19 +237,16 @@ struct Impl<fmt::Debug, lihttpto::CookieError> : ImplBase<lihttpto::CookieError>
 };
 
 export template<>
-struct Impl<error::Error, lihttpto::UrlError> : DefaultInImpl<error::Error, lihttpto::UrlError> {};
+struct Impl<error::Error, lihttpto::UrlError> {};
 
 export template<>
-struct Impl<error::Error, lihttpto::HttpParseError>
-    : DefaultInImpl<error::Error, lihttpto::HttpParseError> {};
+struct Impl<error::Error, lihttpto::HttpParseError> {};
 
 export template<>
-struct Impl<error::Error, lihttpto::QueryError>
-    : DefaultInImpl<error::Error, lihttpto::QueryError> {};
+struct Impl<error::Error, lihttpto::QueryError> {};
 
 export template<>
-struct Impl<error::Error, lihttpto::CookieError>
-    : DefaultInImpl<error::Error, lihttpto::CookieError> {};
+struct Impl<error::Error, lihttpto::CookieError> {};
 
 } // namespace rstd
 

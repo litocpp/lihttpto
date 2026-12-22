@@ -9,7 +9,7 @@ using namespace rstd::prelude;
 using rstd::string::String;
 using rstd::vec::Vec;
 
-export class QueryPair : public DefaultInClass<QueryPair, Clone> {
+export class QueryPair : public Clone::Members<QueryPair> {
 public:
     QueryPair(String name, String value) noexcept;
 
@@ -27,7 +27,7 @@ private:
     String value_;
 };
 
-export class QueryIter : public DefaultInClass<QueryIter, Iterator> {
+export class QueryIter : public Iterator::Members<QueryIter> {
 public:
     using Item = ref<QueryPair>;
 
@@ -40,7 +40,7 @@ private:
     rstd::iter::SliceIter<QueryPair> pairs_;
 };
 
-export class QueryValues : public DefaultInClass<QueryValues, Iterator> {
+export class QueryValues : public Iterator::Members<QueryValues> {
 public:
     using Item = ref<str>;
 
@@ -54,7 +54,7 @@ private:
     ref<str>  name_;
 };
 
-export class QueryParams : public DefaultInClass<QueryParams, Clone> {
+export class QueryParams : public Clone::Members<QueryParams> {
 public:
     QueryParams() noexcept                                 = default;
     QueryParams(QueryParams&&) noexcept                    = default;

@@ -9,7 +9,7 @@ using namespace rstd::prelude;
 using rstd::string::String;
 using rstd::vec::Vec;
 
-export class Cookie : public DefaultInClass<Cookie, Clone> {
+export class Cookie : public Clone::Members<Cookie> {
 public:
     Cookie(Cookie&&) noexcept                    = default;
     auto operator=(Cookie&&) noexcept -> Cookie& = default;
@@ -46,7 +46,7 @@ private:
     bool   quoted_;
 };
 
-export class CookieIter : public DefaultInClass<CookieIter, Iterator> {
+export class CookieIter : public Iterator::Members<CookieIter> {
 public:
     using Item = ref<Cookie>;
 
@@ -59,7 +59,7 @@ private:
     rstd::iter::SliceIter<Cookie> cookies_;
 };
 
-export class CookieHeader : public DefaultInClass<CookieHeader, Clone> {
+export class CookieHeader : public Clone::Members<CookieHeader> {
 public:
     CookieHeader() noexcept                                  = default;
     CookieHeader(CookieHeader&&) noexcept                    = default;
@@ -95,7 +95,7 @@ private:
     Vec<Cookie> cookies_;
 };
 
-export class CookieAttribute : public DefaultInClass<CookieAttribute, Clone> {
+export class CookieAttribute : public Clone::Members<CookieAttribute> {
 public:
     CookieAttribute(CookieAttribute&&) noexcept                    = default;
     auto operator=(CookieAttribute&&) noexcept -> CookieAttribute& = default;
@@ -121,7 +121,7 @@ private:
     Option<String> value_;
 };
 
-export class CookieAttributeIter : public DefaultInClass<CookieAttributeIter, Iterator> {
+export class CookieAttributeIter : public Iterator::Members<CookieAttributeIter> {
 public:
     using Item = ref<CookieAttribute>;
 
@@ -134,7 +134,7 @@ private:
     rstd::iter::SliceIter<CookieAttribute> attributes_;
 };
 
-export class SetCookie : public DefaultInClass<SetCookie, Clone> {
+export class SetCookie : public Clone::Members<SetCookie> {
 public:
     SetCookie(SetCookie&&) noexcept                    = default;
     auto operator=(SetCookie&&) noexcept -> SetCookie& = default;

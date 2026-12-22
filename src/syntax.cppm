@@ -151,6 +151,5 @@ struct Impl<fmt::Display, lihttpto::DecodeError> : ImplBase<lihttpto::DecodeErro
 template<>
 struct Impl<fmt::Debug, lihttpto::DecodeError> : Impl<fmt::Display, lihttpto::DecodeError> {};
 template<>
-struct Impl<error::Error, lihttpto::DecodeError>
-    : DefaultInImpl<error::Error, lihttpto::DecodeError> {};
+struct Impl<error::Error, lihttpto::DecodeError> {};
 } // namespace rstd
