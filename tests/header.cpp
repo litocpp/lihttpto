@@ -4,6 +4,18 @@ using namespace rstd::prelude;
 using namespace rstd::literals;
 using namespace lihttpto;
 
+static_assert(
+    noexcept(rstd::mtp::declval<const Headers&>().contains(rstd::mtp::declval<ref<str>>())));
+static_assert(noexcept(rstd::mtp::declval<Headers&>().remove(rstd::mtp::declval<ref<str>>())));
+static_assert(noexcept(rstd::mtp::declval<Vec<Header, rstd::alloc::ArcAllocator>&>().retain(
+    [](const Header&) noexcept {
+        return true;
+    })));
+static_assert(noexcept(Headers::make({})) == ! rstd::panic_::can_unwind);
+static_assert(! noexcept(Headers::make({}, rstd::alloc::SharedAllocator {})));
+
+static_assert(! noexcept(rstd::mtp::declval<Headers&>().set("name"_str, "value"_str)));
+
 TEST(Header, TokenListParsingUsesHttpGrammar) {
     auto tokens = HeaderValue::make(" , one,\tTwo ,, three, "_str.as_bytes()).unwrap().tokens();
     ASSERT_TRUE(tokens.is_ok());

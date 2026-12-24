@@ -79,7 +79,7 @@ private:
 export class StatusCode {
 public:
     [[nodiscard]]
-    static auto make(u16 value) -> Result<StatusCode, HttpParseError>;
+    static auto make(u16 value) noexcept -> Result<StatusCode, HttpParseError>;
 
     [[nodiscard]]
     static auto parse(ref<str> input) -> Result<StatusCode, HttpParseError>;

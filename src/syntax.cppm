@@ -53,11 +53,11 @@ auto token_byte(u8 byte) -> bool {
                                                               u8('~'))(byte);
 }
 
-auto ascii_lower(u8 byte) -> u8 {
+auto ascii_lower(u8 byte) noexcept -> u8 {
     return byte >= u8('A') && byte <= u8('Z') ? byte + u8(32) : byte;
 }
 
-auto ascii_equal(slice<u8> bytes, ref<str> expected) -> bool {
+auto ascii_equal(slice<u8> bytes, ref<str> expected) noexcept -> bool {
     if (bytes.len() != expected.len()) return false;
     for (usize index {}; index < bytes.len(); ++index)
         if (ascii_lower(bytes[index]) != ascii_lower(expected.as_bytes()[index])) return false;

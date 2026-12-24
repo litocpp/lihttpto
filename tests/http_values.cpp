@@ -1014,6 +1014,9 @@ TEST(HttpValues, HttpErrorDisplayTraitsDescribeStableKinds) {
     EXPECT_TRUE(rstd::error::is<UrlError>(erased.as_ref()));
     EXPECT_TRUE(rstd::move(erased).downcast<UrlError>().is_ok());
 }
+static_assert(noexcept(lihttpto::MediaType::parse(rstd::mtp::declval<ref<str>>())) ==
+              ! rstd::panic_::can_unwind);
+
 TEST(MediaType, ContentTypeEssenceAndParameters) {
     auto parsed =
         lihttpto::MediaType::parse(" Application/JSON; charset=utf-8; note=\"a;\\\"b\" \t"_str);

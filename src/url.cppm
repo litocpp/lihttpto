@@ -83,9 +83,9 @@ export class Url : public Clone::Members<Url> {
     };
 
 public:
-    Url() noexcept                         = default;
-    Url(Url&&) noexcept                    = default;
-    auto operator=(Url&&) noexcept -> Url& = default;
+    Url()                         = default;
+    Url(Url&&)                    = default;
+    auto operator=(Url&&) -> Url& = default;
 
     [[nodiscard]]
     static auto parse(ref<str> input) -> Result<Url, UrlError>;

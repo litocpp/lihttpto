@@ -10,7 +10,7 @@ using namespace rstd::literals;
 
 export namespace lihttpto
 {
-auto delta_seconds(ref<str> text) -> Option<i64> {
+auto delta_seconds(ref<str> text) noexcept(! rstd::panic_::can_unwind) -> Option<i64> {
     if (text.is_empty()) return None();
     i64 value {};
     for (auto byte : text.as_bytes()) {
@@ -20,7 +20,8 @@ auto delta_seconds(ref<str> text) -> Option<i64> {
     }
     return Some(value);
 }
-auto response_age(const Headers& headers) -> Result<Option<u64>, HeaderError> {
+auto response_age(const Headers& headers) noexcept(! rstd::panic_::can_unwind)
+    -> Result<Option<u64>, HeaderError> {
     for (auto field : headers.get_all("age"_str)) {
         auto  text = rstd_try(field->to_str());
         usize end;
@@ -31,7 +32,7 @@ auto response_age(const Headers& headers) -> Result<Option<u64>, HeaderError> {
     }
     return Ok<Option<u64>>(None());
 }
-auto header_text(const Headers& headers, ref<str> name) -> Option<ref<str>> {
+auto header_text(const Headers& headers, ref<str> name) noexcept -> Option<ref<str>> {
     auto value = headers.get_unique_text(name);
     return value.is_ok() ? *value : None<ref<str>>();
 }
@@ -40,7 +41,7 @@ struct CacheControl {
         private_response {}, public_response {}, invalid {};
     Option<i64>         max_age, min_fresh;
     Option<Option<i64>> max_stale;
-    static auto         parse(const Headers& headers) -> CacheControl {
+    static auto parse(const Headers& headers) noexcept(! rstd::panic_::can_unwind) -> CacheControl {
         CacheControl result;
         for (auto field : headers.get_all("cache-control"_str)) {
             auto text = field->to_str();
@@ -64,8 +65,7 @@ struct CacheControl {
                 auto  directive = text->get(start, end).unwrap().trim_ascii();
                 usize equal {};
                 while (equal < directive.len() && directive.as_bytes()[equal] != u8('=')) ++equal;
-                auto name = String::make(directive.get(usize(), equal).unwrap().trim_ascii());
-                name.as_mut_str().make_ascii_lowercase();
+                auto name = directive.get(usize(), equal).unwrap().trim_ascii().as_bytes();
                 auto value =
                     equal < directive.len()
                         ? directive.get(equal + usize(1), directive.len()).unwrap().trim_ascii()
@@ -73,29 +73,30 @@ struct CacheControl {
                 if (value.len() >= usize(2) && value.as_bytes()[usize()] == u8('"') &&
                     value.as_bytes()[value.len() - usize(1)] == u8('"'))
                     value = value.get(usize(1), value.len() - usize(1)).unwrap();
-                if (name == "no-store"_str)
+                if (ascii_equal(name, "no-store"_str))
                     result.no_store = true;
-                else if (name == "no-cache"_str)
+                else if (ascii_equal(name, "no-cache"_str))
                     result.no_cache = true;
-                else if (name == "only-if-cached"_str)
+                else if (ascii_equal(name, "only-if-cached"_str))
                     result.only_if_cached = true;
-                else if (name == "must-revalidate"_str)
+                else if (ascii_equal(name, "must-revalidate"_str))
                     result.must_revalidate = true;
-                else if (name == "must-understand"_str)
+                else if (ascii_equal(name, "must-understand"_str))
                     result.must_understand = true;
-                else if (name == "private"_str)
+                else if (ascii_equal(name, "private"_str))
                     result.private_response = true;
-                else if (name == "public"_str)
+                else if (ascii_equal(name, "public"_str))
                     result.public_response = true;
-                else if (name == "max-stale"_str) {
+                else if (ascii_equal(name, "max-stale"_str)) {
                     auto parsed = delta_seconds(value);
                     if (result.max_stale.is_some() || (equal < directive.len() && parsed.is_none()))
                         result.invalid = true;
                     else
                         result.max_stale = Some(parsed);
-                } else if (name == "max-age"_str || name == "min-fresh"_str) {
+                } else if (ascii_equal(name, "max-age"_str) || ascii_equal(name, "min-fresh"_str)) {
                     auto  parsed = delta_seconds(value);
-                    auto& target = name == "max-age"_str ? result.max_age : result.min_fresh;
+                    auto& target =
+                        ascii_equal(name, "max-age"_str) ? result.max_age : result.min_fresh;
                     if (target.is_some() || parsed.is_none())
                         result.invalid = true;
                     else
@@ -197,14 +198,14 @@ struct CachePolicy {
                  received,
                  anchor.is_some() ? *anchor : received };
     }
-    auto age(i64 now) const -> i64 {
+    auto age(i64 now) const noexcept(! rstd::panic_::can_unwind) -> i64 {
         auto apparent = rstd::cmp::max(
             i64(), response_time - (fields.date.is_some() ? *fields.date : date_anchor));
         auto initial = rstd::cmp::max(
             apparent, fields.age + rstd::cmp::max(i64(), response_time - request_time));
         return initial + rstd::cmp::max(i64(), now - response_time);
     }
-    auto lifetime(bool heuristic = false) const -> i64 {
+    auto lifetime(bool heuristic = false) const noexcept(! rstd::panic_::can_unwind) -> i64 {
         if (fields.control.max_age.is_some()) return *fields.control.max_age;
         auto date = fields.date.is_some() ? *fields.date : date_anchor;
         if (fields.expires.is_some()) return rstd::cmp::max(i64(), *fields.expires - date);
@@ -214,7 +215,7 @@ struct CachePolicy {
         return i64();
     }
     auto fresh(i64 now, const lihttpto::CacheControl& request, bool heuristic = false) const
-        -> bool {
+        noexcept(! rstd::panic_::can_unwind) -> bool {
         if (! fields.reusable || fields.control.no_cache || request.no_cache || request.no_store ||
             request.invalid || now < response_time)
             return false;
@@ -223,7 +224,7 @@ struct CachePolicy {
         return age(now) + (request.min_fresh.is_some() ? *request.min_fresh : i64()) < limit;
     }
     auto accepts_stale(i64 now, const lihttpto::CacheControl& request, bool heuristic = false) const
-        -> bool {
+        noexcept(! rstd::panic_::can_unwind) -> bool {
         if (! fields.reusable || fields.control.no_cache || fields.control.must_revalidate ||
             request.no_cache || request.no_store || request.invalid ||
             request.min_fresh.is_some() || request.max_stale.is_none() || now < response_time)
@@ -235,7 +236,9 @@ struct CachePolicy {
                (request.max_stale->is_none() || stale_for <= **request.max_stale);
     }
     template<class Equal>
-    auto matches_request(Equal equal) const -> bool {
+    auto matches_request(Equal equal) const noexcept(! rstd::panic_::can_unwind && requires {
+        { equal(rstd::mtp::declval<ref<str>>()) } noexcept -> rstd::mtp::same_as<bool>;
+    }) -> bool {
         if (! fields.reusable || ! equal("authorization"_str)) return false;
         for (const auto& name : fields.vary)
             if (! equal(name.as_str())) return false;

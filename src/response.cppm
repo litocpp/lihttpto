@@ -40,12 +40,15 @@ class ResponseWriteError {
 
 namespace lihttpto
 {
-auto append_bytes(Vec<u8>& output, slice<u8> value, usize limit) -> bool {
+auto append_bytes(Vec<u8>&  output,
+                  slice<u8> value,
+                  usize     limit) noexcept(! rstd::panic_::can_unwind) -> bool {
     if (value.len() > limit - output.len()) return false;
     for (auto byte : value) output.push(u8(byte));
     return true;
 }
-auto append_decimal(Vec<u8>& output, u64 value, usize limit) -> bool {
+auto append_decimal(Vec<u8>& output, u64 value, usize limit) noexcept(! rstd::panic_::can_unwind)
+    -> bool {
     array<u8, 20> digits {};
     usize         count {};
     do {
@@ -57,7 +60,8 @@ auto append_decimal(Vec<u8>& output, u64 value, usize limit) -> bool {
     while (count != usize()) output.push(u8(digits[--count]));
     return true;
 }
-export auto omit_response_body(u16 status, ref<str> method) -> bool {
+export auto omit_response_body(u16 status, ref<str> method) noexcept(! rstd::panic_::can_unwind)
+    -> bool {
     return method == "HEAD"_str || status == u16(204) || status == u16(205) || status == u16(304);
 }
 
@@ -68,7 +72,8 @@ namespace lihttpto
 auto validate_response_metadata(u16           status,
                                 slice<Header> headers,
                                 Option<u64>   length,
-                                ref<str>      request_method) -> Result<empty, ResponseError> {
+                                ref<str>      request_method) noexcept(! rstd::panic_::can_unwind)
+    -> Result<empty, ResponseError> {
     if (status < u16(200) || status > u16(599) ||
         (request_method == "CONNECT"_str && status < u16(300)))
         return Err(ResponseError::InvalidStatus);
@@ -87,15 +92,16 @@ auto validate_response_metadata(u16           status,
 
 namespace lihttpto
 {
-auto encode_response_metadata(u16                      status,
-                              slice<Header>            headers,
-                              Option<u64>              length,
-                              ref<str>                 request_method,
-                              Version                  version,
-                              bool                     keep_alive = false,
-                              usize                    limit      = usize(65536),
-                              bool                     chunked    = false,
-                              Option<ref<HeaderValue>> reason     = {})
+auto encode_response_metadata(
+    u16                      status,
+    slice<Header>            headers,
+    Option<u64>              length,
+    ref<str>                 request_method,
+    Version                  version,
+    bool                     keep_alive = false,
+    usize                    limit      = usize(65536),
+    bool                     chunked    = false,
+    Option<ref<HeaderValue>> reason     = {}) noexcept(! rstd::panic_::can_unwind)
     -> Result<rstd::bytes::Bytes, ResponseError> {
     rstd_try(validate_response_metadata(status, headers, length, request_method));
     if (chunked && (version != Version::Http11 || length.is_some() ||
@@ -134,7 +140,8 @@ auto encode_response_metadata(u16                      status,
 
 export namespace lihttpto
 {
-auto validate_response_head(const StreamResponseHead& response, ref<str> request_method)
+auto validate_response_head(const StreamResponseHead& response,
+                            ref<str> request_method) noexcept(! rstd::panic_::can_unwind)
     -> Result<empty, ResponseError> {
     return validate_response_metadata(
         response.status, response.headers.as_slice(), response.content_length, request_method);
@@ -144,7 +151,8 @@ auto encode_response_head(const Response& response,
                           ref<str>        request_method,
                           Version         version,
                           bool            keep_alive = false,
-                          usize limit = usize(65536)) -> Result<rstd::bytes::Bytes, ResponseError> {
+                          usize           limit = usize(65536)) noexcept(! rstd::panic_::can_unwind)
+    -> Result<rstd::bytes::Bytes, ResponseError> {
     return encode_response_metadata(response.status,
                                     response.headers.as_slice(),
                                     Some(u64(response.body.len().to_primitive())),
@@ -157,7 +165,8 @@ auto encode_response_head(const Response& response,
 auto encode_response_head(const StreamResponseHead& response,
                           ref<str>                  request_method,
                           Version                   version,
-                          usize limit = usize(65536)) -> Result<rstd::bytes::Bytes, ResponseError> {
+                          usize limit = usize(65536)) noexcept(! rstd::panic_::can_unwind)
+    -> Result<rstd::bytes::Bytes, ResponseError> {
     return encode_response_metadata(response.status,
                                     response.headers.as_slice(),
                                     response.content_length,

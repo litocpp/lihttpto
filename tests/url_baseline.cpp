@@ -10,6 +10,10 @@ using rstd::json::Map;
 using rstd::json::Value;
 using rstd::path::PathBuf;
 
+static_assert(rstd::mtp::noex_init_v<Url>);
+static_assert(rstd::mtp::noex_move_v<Url>);
+static_assert(rstd::mtp::noex_assign_move_v<Url>);
+
 void observed_text(Map& output, ref<str> key, ref<str> value) {
     output.insert(String::make(key), Value::String(String::make(value)));
 }

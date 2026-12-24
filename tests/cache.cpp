@@ -2,6 +2,29 @@
 import lihttpto;
 using namespace rstd::prelude;
 using namespace rstd::literals;
+static_assert(noexcept(lihttpto::CacheControl::parse(
+                  rstd::mtp::declval<const lihttpto::Headers&>())) == ! rstd::panic_::can_unwind);
+static_assert(noexcept(rstd::mtp::declval<const lihttpto::CachePolicy&>().matches_request(
+                  [](ref<str>) noexcept {
+                      return true;
+                  })) == ! rstd::panic_::can_unwind);
+static_assert(
+    ! noexcept(rstd::mtp::declval<const lihttpto::CachePolicy&>().matches_request([](ref<str>) {
+        return true;
+    })));
+static_assert(! noexcept(rstd::mtp::declval<const lihttpto::RequestParts&>().clone()));
+
+TEST(HttpCacheFields, MixedCaseAgeDirectives) {
+    lihttpto::Headers headers;
+    headers.add("Cache-Control"_str, "MaX-AgE=60, MiN-FreSH=2, MAX-STALE=5"_str).unwrap();
+    auto policy = lihttpto::CachePolicy::make(headers, i64(10), i64(10));
+    EXPECT_EQ(policy.lifetime(), i64(60));
+    EXPECT_TRUE(policy.fresh(i64(67), policy.fields.control));
+    EXPECT_FALSE(policy.fresh(i64(68), policy.fields.control));
+    ASSERT_TRUE(policy.fields.control.max_stale.is_some());
+    EXPECT_EQ(*policy.fields.control.max_stale, Some(i64(5)));
+}
+
 TEST(HttpCacheFields, DirectivesDatesAndValidators) {
     lihttpto::Headers headers;
     headers.push(lihttpto::Header::make("Cache-Control"_str,

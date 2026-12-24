@@ -135,7 +135,7 @@ auto MessageVersion::parse(ref<str> input) -> rstd::Result<MessageVersion, HttpP
                                u8(input[usize(7)].to_primitive() - '0') });
 }
 
-auto StatusCode::make(u16 value) -> rstd::Result<StatusCode, HttpParseError> {
+auto StatusCode::make(u16 value) noexcept -> rstd::Result<StatusCode, HttpParseError> {
     if (value < u16(100) || value > u16(999)) {
         return Err(HttpParseError { HttpParseErrorKind::InvalidStartLine(), usize() });
     }
